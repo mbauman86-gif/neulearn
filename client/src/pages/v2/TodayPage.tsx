@@ -11,10 +11,12 @@
  * once the new endpoints are wired through. For now we show sensible defaults so the
  * son-test alpha can run.
  */
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/useAuth";
+import { useNarration, recordChildSignal } from "@/lib/useNarration";
+import { todayGreeting } from "@/lib/childCopy";
 import { TodayCub, DEFAULT_QUEUE_ICONS, type TodayQueueItem } from "@/components/v2/TodayCub";
 import { TodayCompleteState } from "@/components/v2/primitives/TodayCompleteState";
 import { apiRequest } from "@/lib/queryClient";
@@ -22,7 +24,11 @@ import type { QueueSection } from "@/components/v2/primitives/QueueCard";
 
 interface DailyQueueItem {
   id: string;
-  section: "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL";
+  // Server's DailyQueueItem (shared/schema.ts) calls this field `type`, not
+  // `section` — this previously read the wrong key, so every real (non-demo)
+  // queue item resolved an undefined section/icon. Found while wiring Slice 1's
+  // narrated Today screen to real data; fixed here rather than left for later.
+  type: "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL";
   status: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
   skillName: string;
   lessonInstanceId: string | null;
@@ -38,7 +44,7 @@ interface DailyQueueResponse {
   items: DailyQueueItem[];
 }
 
-const SECTION_MAP: Record<DailyQueueItem["section"], QueueSection> = {
+const SECTION_MAP: Record<DailyQueueItem["type"], QueueSection> = {
   CORE_LEARNING: "core",
   SPIRAL_REVIEW: "review",
   APPLY: "apply",
@@ -50,6 +56,8 @@ export default function TodayPage() {
   const [, navigate] = useLocation();
   const childId = child?.id;
   const queryClient = useQueryClient();
+  const { speak } = useNarration();
+  const greetedFor = useRef<string | null>(null);
 
   const { data: queueData, isLoading } = useQuery<DailyQueueResponse>({
     queryKey: ["/api/daily-queue", childId],
@@ -75,7 +83,7 @@ export default function TodayPage() {
     return queueData.items
       .filter((item) => item.status !== "COMPLETED" && item.status !== "SKIPPED")
       .map((item): TodayQueueItem => {
-        const section = SECTION_MAP[item.section];
+        const section = SECTION_MAP[item.type];
         return {
           id: item.id,
           section,
@@ -87,6 +95,18 @@ export default function TodayPage() {
         };
       });
   }, [queueData]);
+
+  // Auto-narrate the greeting once per child per screen-load — the Elijah check
+  // (BUILD-PLAN.md Slice 1) requires narration to fire on the home screen exactly
+  // like it does on login and inside the lesson.
+  useEffect(() => {
+    if (!child?.name) return;
+    const key = child.id;
+    if (greetedFor.current === key) return;
+    greetedFor.current = key;
+    const t = window.setTimeout(() => speak(todayGreeting(new Date().getHours(), child.name)), 400);
+    return () => window.clearTimeout(t);
+  }, [child?.id, child?.name, speak]);
 
   if (!child) {
     // useAuth + ProtectedChildRoute handle the redirect; render nothing while it does.
@@ -105,6 +125,10 @@ export default function TodayPage() {
     if (!queueData) return;
     const item = queueData.items.find((q) => q.id === id);
     if (!item) return;
+
+    if (childId) {
+      recordChildSignal(childId, "NAV_EVENT", "fluency", { mode: "queue_item_open" });
+    }
 
     const queueParams = `queueId=${queueData.id}&queueItemId=${item.id}`;
 

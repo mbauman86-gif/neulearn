@@ -384,14 +384,24 @@ export class ProgressionEngine {
       wasSkipped?: boolean;
       expressedFrustration?: boolean;
       expressedConfidence?: boolean;
-    }
+      [key: string]: unknown;
+    },
+    // ARCHITECTURE.md §3: one feed, three channels. Optional so pre-Slice-1 callers
+    // (still passing no channel) keep writing the same rows they always have —
+    // channel stays null on those until the backfill migration runs.
+    channel?: "mastery" | "disposition" | "fluency",
   ): Promise<void> {
     await db.insert(learningSignals).values({
       childId,
       lessonInstanceId: data.lessonInstanceId,
       skillId: data.skillId,
       signalType,
+      channel: channel ?? null,
       data: {
+        // Spread first so channel-specific payloads (fluency's mode/speed/misTapCount,
+        // disposition's subject/timeOfDay/etc — see learningSignalSchema in shared/schema.ts)
+        // survive; the named fields below are the mastery-channel shape and win on conflict.
+        ...data,
         questionId: data.questionId,
         attemptNumber: data.attemptNumber,
         isCorrect: data.isCorrect,

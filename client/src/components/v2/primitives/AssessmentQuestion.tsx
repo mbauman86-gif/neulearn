@@ -16,7 +16,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Check, X, Volume2 } from "lucide-react";
-import { useTextToSpeech } from "@/hooks/useTextToSpeech";
+import { useNarration } from "@/lib/useNarration";
 
 export interface AssessmentQuestionData {
   readonly questionId: string;
@@ -47,7 +47,7 @@ export function AssessmentQuestion({
 }: AssessmentQuestionProps) {
   const [submittedAnswer, setSubmittedAnswer] = useState<string | null>(null);
   const [submittedCorrect, setSubmittedCorrect] = useState<boolean | null>(null);
-  const { play } = useTextToSpeech({ speed: 0.85 });
+  const { speak: play } = useNarration();
   const promptPlayedFor = useRef<string | null>(null);
 
   // Auto-play the prompt the first time this question shows. Critical for non-readers:

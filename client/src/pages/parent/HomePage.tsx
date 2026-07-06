@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Plus } from "lucide-react";
+import { saveDeviceRoster } from "@/lib/deviceRoster";
 import ChildCard from "@/components/ChildCard";
 import AddChildDialog from "@/components/AddChildDialog";
 import { EditChildDialog } from "@/components/EditChildDialog";
@@ -40,6 +41,22 @@ export default function HomePage() {
   const { data: children = [], isLoading } = useQuery<ChildWithSettings[]>({
     queryKey: ['/api/children'],
   });
+
+  // Cache this family's tap-your-avatar login roster on the device. ChildLogin.tsx
+  // (Tier 0) reads this to resolve a tapped avatar to a username without typing —
+  // see client/src/lib/deviceRoster.ts and ARCHITECTURE.md §5.2.
+  useEffect(() => {
+    if (children.length > 0) {
+      saveDeviceRoster(
+        children.map((c) => ({
+          id: c.id,
+          name: c.name,
+          username: c.username,
+          avatarTraits: c.avatarTraits ?? null,
+        })),
+      );
+    }
+  }, [children]);
 
   if (isLoading) {
     return (

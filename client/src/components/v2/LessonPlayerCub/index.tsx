@@ -14,7 +14,7 @@
  */
 import { useEffect, useRef, type ReactNode } from "react";
 import { Volume2 } from "lucide-react";
-import { useTextToSpeech } from "@/hooks/useTextToSpeech";
+import { useNarration } from "@/lib/useNarration";
 import type { LessonStep } from "../primitives/ProgressChip";
 import { ProgressChip } from "../primitives/ProgressChip";
 import { CurrencyStrip } from "../primitives/CurrencyStrip";
@@ -87,7 +87,7 @@ export function LessonPlayerCub({
   canAdvance = true,
   focalContent,
 }: LessonPlayerCubProps) {
-  const { play: playGoal } = useTextToSpeech({ speed: 0.85 });
+  const { speak: playGoal } = useNarration();
   const playedFor = useRef<string | null>(null);
 
   // Auto-play the goal text on the Goal step the first time we see this lesson.

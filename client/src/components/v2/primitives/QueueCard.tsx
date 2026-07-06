@@ -45,6 +45,8 @@ export interface QueueCardProps {
   readonly showSaveForLater?: boolean;
   readonly onClick: () => void;
   readonly onSaveForLater?: () => void;
+  /** Read the title + subtitle aloud. Tapping this never opens the lesson. */
+  readonly onPlayAudio?: () => void;
 }
 
 export function QueueCard({
@@ -57,6 +59,7 @@ export function QueueCard({
   showSaveForLater = true,
   onClick,
   onSaveForLater,
+  onPlayAudio,
 }: QueueCardProps) {
   return (
     <article
@@ -80,8 +83,23 @@ export function QueueCard({
         <div className={`p-3 rounded-2xl ${SECTION_TINTS[section]}`} aria-hidden>
           <Icon size={28} />
         </div>
-        {hasAudio && (
-          <Volume2 size={24} className="text-nl-amber-500/50" aria-label="Read-along available" />
+        {hasAudio && onPlayAudio ? (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onPlayAudio();
+            }}
+            className="text-nl-amber-500 hover:text-nl-amber-500/70 transition-colors"
+            aria-label={`Hear: ${title}`}
+            data-testid={`v2-queue-card-${section}-speaker`}
+          >
+            <Volume2 size={24} />
+          </button>
+        ) : (
+          hasAudio && (
+            <Volume2 size={24} className="text-nl-amber-500/50" aria-label="Read-along available" />
+          )
         )}
       </div>
 

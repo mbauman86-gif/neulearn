@@ -2243,16 +2243,46 @@ Does the child's answer meet the criteria?`
         nextAction: hintData?.nextAction,
       });
       
-      // Record learning signal for curriculum progression
+      // Record learning signal for curriculum progression, AND feed the real mastery
+      // engine (Slice 1 — this attempt path previously only wrote learning_signals;
+      // progressionEngine.updateChildMastery was wired solely into the separate
+      // mastery-check flow, so a plain lesson's child_skill_progress row never moved).
+      // Same skill-name match the mastery-check route (POST /api/mastery-check/:lessonId/score)
+      // already uses, so a PRACTICE lesson and a MASTERY_CHECK lesson resolve identically.
+      let matchedSkillId: string | undefined;
       try {
         const { progressionEngine } = await import("./progressionEngine");
-        await progressionEngine.recordLearningSignal(lesson.childId, "QUESTION_ATTEMPT", {
-          lessonInstanceId: lessonId,
-          questionId,
-          attemptNumber: currentAttempt,
-          isCorrect,
-          hintLevel: !isCorrect && hintData ? currentAttempt : undefined,
-        });
+        if (lesson.targetSkillName) {
+          const allSkills = await storage.getAllSkills();
+          const matchedSkill = allSkills.find(
+            (s) =>
+              s.name === lesson.targetSkillName ||
+              s.name.toLowerCase().replace(/_/g, " ") === lesson.targetSkillName.toLowerCase().replace(/_/g, " "),
+          );
+          matchedSkillId = matchedSkill?.id;
+          if (matchedSkill) {
+            await progressionEngine.updateChildMastery(lesson.childId, matchedSkill.id, {
+              isCorrect,
+              hintsUsed: hintData ? currentAttempt - 1 : 0,
+              contextTag: lesson.lessonTemplateId
+                ? `lesson:${lesson.lessonTemplateId}`
+                : `lesson:${lessonId}`,
+            });
+          }
+        }
+        await progressionEngine.recordLearningSignal(
+          lesson.childId,
+          "QUESTION_ATTEMPT",
+          {
+            lessonInstanceId: lessonId,
+            skillId: matchedSkillId,
+            questionId,
+            attemptNumber: currentAttempt,
+            isCorrect,
+            hintLevel: !isCorrect && hintData ? currentAttempt : undefined,
+          },
+          "mastery",
+        );
       } catch (signalError) {
         console.error("Failed to record learning signal:", signalError);
       }
@@ -3184,20 +3214,26 @@ Does the child's answer meet the criteria?`
   app.post("/api/curriculum/signals/:childId", requireAuth, async (req: any, res) => {
     try {
       const childId = req.params.childId;
-      const { signalType, data } = req.body;
-      
+      const { signalType, data, channel } = req.body;
+
       // Authorization (only the child themselves can record signals)
       if (req.session.childId !== childId) {
         return res.status(403).json({ error: "Access denied" });
       }
-      
+
       if (!signalType || !data) {
         return res.status(400).json({ error: "signalType and data are required" });
       }
-      
+
+      // Optional — this is the generic signal-writing route the client's Slice 1
+      // NarrationProvider (fluency) and any future disposition writers post through.
+      // Malformed/unknown channel values are dropped rather than rejected: a bad
+      // channel tag shouldn't cost the signal itself.
+      const validChannel = ["mastery", "disposition", "fluency"].includes(channel) ? channel : undefined;
+
       const { progressionEngine } = await import("./progressionEngine");
-      await progressionEngine.recordLearningSignal(childId, signalType, data);
-      
+      await progressionEngine.recordLearningSignal(childId, signalType, data, validChannel);
+
       res.json({ success: true });
     } catch (error: any) {
       console.error("Error recording learning signal:", error);

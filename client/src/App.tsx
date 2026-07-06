@@ -7,6 +7,7 @@ import { DyslexiaProvider } from "./lib/useDyslexiaMode";
 import { Route, Switch, Redirect } from "wouter";
 import ParentLogin from "./components/ParentLogin";
 import ChildLogin from "./components/ChildLogin";
+import { ChildShell } from "./components/ChildShell";
 import ParentLayout from "./components/ParentLayout";
 import HomePage from "./pages/parent/HomePage";
 import LessonsPage from "./pages/parent/LessonsPage";
@@ -46,7 +47,11 @@ function ProtectedChildRoute({ children }: { children: React.ReactNode }) {
   const { child, isLoading } = useAuth();
   if (isLoading) return <Loading />;
   if (!child) return <Redirect to="/child/login" />;
-  return <DyslexiaProvider>{children}</DyslexiaProvider>;
+  return (
+    <DyslexiaProvider>
+      <ChildShell>{children}</ChildShell>
+    </DyslexiaProvider>
+  );
 }
 
 function Router() {
@@ -73,13 +78,18 @@ function Router() {
         }}
       </Route>
 
-      {/* Child authentication */}
+      {/* Child authentication — narrated even before login (ARCHITECTURE.md §5.1:
+          "wrapping every child-facing screen, login included"). */}
       <Route path="/child/login">
         {() => {
           const { child, isLoading } = useAuth();
           if (isLoading) return <Loading />;
-          if (child) return <Redirect to="/child/home" />;
-          return <ChildLogin />;
+          if (child) return <Redirect to="/v2/child/today" />;
+          return (
+            <ChildShell>
+              <ChildLogin />
+            </ChildShell>
+          );
         }}
       </Route>
 
@@ -183,12 +193,22 @@ function Router() {
       </Route>
 
       {/* v2 visual rebuild — preview routes (no auth required during alpha review).
-          See client/src/components/v2/README.md for migration plan. */}
+          See client/src/components/v2/README.md for migration plan. Wrapped in
+          ChildShell because LessonPlayerCub/AssessmentQuestion now read narration
+          from context (Slice 1 promotion) instead of instantiating their own. */}
       <Route path="/v2/preview/lesson-cub">
-        {() => <LessonPlayerCubDemo />}
+        {() => (
+          <ChildShell>
+            <LessonPlayerCubDemo />
+          </ChildShell>
+        )}
       </Route>
       <Route path="/v2/preview/today-cub">
-        {() => <TodayCubDemo />}
+        {() => (
+          <ChildShell>
+            <TodayCubDemo />
+          </ChildShell>
+        )}
       </Route>
 
       {/* Production v2 routes — auth-required, real data. Son-test alpha runs through

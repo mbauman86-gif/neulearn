@@ -31,6 +31,8 @@ import { StuckButton } from "../primitives/StuckButton";
 import { BreakButton } from "../primitives/BreakButton";
 import { AriCub } from "../primitives/AriCub";
 import { QueueCard, type QueueSection } from "../primitives/QueueCard";
+import { useNarration } from "@/lib/useNarration";
+import { greetingForTimeOfDay } from "@/lib/childCopy";
 
 export interface TodayQueueItem {
   readonly id: string;
@@ -94,7 +96,8 @@ export function TodayCub({
   onBreak,
   emptyState,
 }: TodayCubProps) {
-  const greeting = greetingForTimeOfDay();
+  const { speak } = useNarration();
+  const greeting = greetingForTimeOfDay(new Date().getHours());
   const isEmpty = queue.length === 0;
 
   return (
@@ -154,6 +157,7 @@ export function TodayCub({
                 hasAudio={item.hasAudio ?? true}
                 onClick={() => onQueueItemClick(item.id)}
                 onSaveForLater={() => onSaveForLater(item.id)}
+                onPlayAudio={() => speak(`${item.title}. ${item.subtitle}`)}
               />
             ))}
           </section>
@@ -213,15 +217,6 @@ export function TodayCub({
       </div>
     </div>
   );
-}
-
-function greetingForTimeOfDay(): string {
-  const hour = new Date().getHours();
-  if (hour < 5) return "Up early";
-  if (hour < 12) return "Good morning";
-  if (hour < 17) return "Good afternoon";
-  if (hour < 21) return "Good evening";
-  return "Hi there";
 }
 
 // Re-export icon defaults so demos can pick the same set without importing lucide directly.
