@@ -1,0 +1,37 @@
+
+> rest-express@1.0.0 dev
+> NODE_ENV=development tsx server/index-dev.ts
+
+[1G[0K[SESSION] Cookie config: { isReplit: [33mtrue[39m, isProduction: [33mfalse[39m, useSecureCookies: [33mtrue[39m }
+Checking if skills need to be seeded...
+Checking if curriculum needs to be seeded...
+Curriculum already seeded. Skipping.
+Legacy lesson templates already seeded (23 templates). Skipping legacy seed.
+Skills table already has 188 skills. Skipping legacy seed.
+12:57:38 PM [express] serving on port 5000
+V2 reading skills: inserted=0, skipped=6
+V2 reading templates: inserted=0, skipped=6
+Browserslist: browsers data (caniuse-lite) is 7 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+12:57:48 PM [express] GET /api/auth/me 304 in 454ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+12:57:48 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 304 in 14ms :: …
+12:57:49 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 200 in 697ms :: {"id"…

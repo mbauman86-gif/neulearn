@@ -1,0 +1,320 @@
+
+> rest-express@1.0.0 dev
+> NODE_ENV=development tsx server/index-dev.ts
+
+[1G[0K[SESSION] Cookie config: { isReplit: [33mtrue[39m, isProduction: [33mfalse[39m, useSecureCookies: [33mtrue[39m }
+Checking if skills need to be seeded...
+Checking if curriculum needs to be seeded...
+Curriculum already seeded. Skipping.
+Skills table already has 188 skills. Skipping legacy seed.
+Legacy lesson templates already seeded (21 templates). Skipping legacy seed.
+3:24:50 PM [express] serving on port 5000
+V2 reading skills: inserted=0, skipped=6
+V2 reading templates: inserted=0, skipped=6
+Browserslist: browsers data (caniuse-lite) is 7 months old. Please run:
+  npx update-browserslist-db@latest
+  Why you should do it regularly: https://github.com/browserslist/update-db#readme
+
+A PostCSS plugin did not pass the `from` option to `postcss.parse`. This may cause imported assets to be incorrectly transformed. If you've recently added a PostCSS plugin that raised this warning, please contact the package author to fix the issue.
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mfalse[39m,
+  role: [90mundefined[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'Ue2M5pezPJ3I7M5tTfzKN3BWSQo-2cVn'[39m
+}
+[AUTH] Unauthorized - no valid session
+3:25:02 PM [express] GET /api/auth/me 401 in 3ms :: {"error":"Unauthorized"}
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:25:03 PM [express] GET /api/auth/me 304 in 15ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","n…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:25:04 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 200 in 13ms :: …
+3:25:04 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 304 in 18ms :: {"id":…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:28:10 PM [express] GET /api/auth/me 304 in 14ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","n…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:28:10 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 304 in 12ms :: …
+3:28:10 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 200 in 47ms :: {"id":…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/72601d40-0043-4691-aefe-65419fa3bcdd/items/core-fe129f02-9a17-4921-9d12-bdfad2fa6337-1777994890489-0'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:28:45 PM [express] PATCH /api/daily-queue/72601d40-0043-4691-aefe-65419fa3bcdd/items/core-fe129f02…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/adaptive/lessons/generate'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+[AdaptiveEngine] Successfully generated lesson on attempt 1
+3:29:09 PM [express] POST /api/adaptive/lessons/generate 200 in 23125ms :: {"id":"75c2f23d-5642-4065…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/72601d40-0043-4691-aefe-65419fa3bcdd/items/core-fe129f02-9a17-4921-9d12-bdfad2fa6337-1777994890489-0'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:09 PM [express] PATCH /api/daily-queue/72601d40-0043-4691-aefe-65419fa3bcdd/items/core-fe129f02…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:09 PM [express] GET /api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc 200 in 12ms :: {…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:09 PM [express] POST /api/audio-cache 200 in 24ms :: {"id":"8dc60355-2414-4ee7-ab3e-77fdcce5220…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache/8dc60355-2414-4ee7-ab3e-77fdcce5220b'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:09 PM [express] GET /api/audio-cache/8dc60355-2414-4ee7-ab3e-77fdcce5220b 304 in 32ms :: {"audi…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:14 PM [express] POST /api/audio-cache 200 in 19ms :: {"id":"750e818f-ba42-42fb-8637-4f75b5374df…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache/750e818f-ba42-42fb-8637-4f75b5374df8'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:15 PM [express] GET /api/audio-cache/750e818f-ba42-42fb-8637-4f75b5374df8 304 in 18ms :: {"audi…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:16 PM [express] POST /api/audio-cache 200 in 14ms :: {"id":"357236e6-386f-4898-a295-113ac7ef06f…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/attempt'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:18 PM [express] POST /api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/attempt 200 in …
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:22 PM [express] POST /api/audio-cache 200 in 13ms :: {"id":"71e31992-4e99-4fcd-8d93-5873ec5dea4…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/attempt'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:24 PM [express] POST /api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/attempt 200 in …
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/attempt'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:27 PM [express] POST /api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/attempt 200 in …
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:28 PM [express] POST /api/audio-cache 200 in 22ms :: {"id":"3d98a9f4-f07c-43b0-ae26-2947ec31bb0…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache/71e31992-4e99-4fcd-8d93-5873ec5dea40'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:28 PM [express] GET /api/audio-cache/71e31992-4e99-4fcd-8d93-5873ec5dea40 304 in 37ms :: {"audi…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/audio-cache/3d98a9f4-f07c-43b0-ae26-2947ec31bb0e'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/complete'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+[PROGRESSION] Starting lesson completion for lessonId: 75c2f23d-5642-4065-ad2a-3e7b3b7f7efc
+3:29:28 PM [express] GET /api/audio-cache/3d98a9f4-f07c-43b0-ae26-2947ec31bb0e 304 in 21ms :: {"audi…
+[PROGRESSION] Lesson found for child: 6ef60dff-eb74-45ae-9d50-4243acb957f2, subject: MATH
+[PROGRESSION] Awarding 15 XP to child: 6ef60dff-eb74-45ae-9d50-4243acb957f2
+[PROGRESSION] XP award result: {"avatarState":{"id":"b5142efe-66ef-4647-960e-3ce0122ac27f","childId":"6ef60dff-eb74-45ae-9d50-4243acb957f2","level":2,"currentXP":20,"totalXPEarned":70,"avatarTraits":{"eyeColor":"brown","eyeStyle":"round","skinTone":"medium","topColor":"blue","topStyle":"tshirt","accessory":"none","hairColor":"brown","hairStyle":"short","shoeColor":"white","shoeStyle":"sneakers","mouthStyle":"smile","bottomColor":"blue","bottomStyle":"pants"},"equippedItems":{},"mood":"EXCITED","currentStreak":1,"longestStreak":1,"lastActivityDate":"2026-05-05","updatedAt":"2026-05-05T15:29:28.304Z"},"leveledUp":false}
+[PROGRESSION] Updating streak for date: 2026-05-05
+[PROGRESSION] Streak result: {"id":"b5142efe-66ef-4647-960e-3ce0122ac27f","childId":"6ef60dff-eb74-45ae-9d50-4243acb957f2","level":2,"currentXP":20,"totalXPEarned":70,"avatarTraits":{"eyeColor":"brown","eyeStyle":"round","skinTone":"medium","topColor":"blue","topStyle":"tshirt","accessory":"none","hairColor":"brown","hairStyle":"short","shoeColor":"white","shoeStyle":"sneakers","mouthStyle":"smile","bottomColor":"blue","bottomStyle":"pants"},"equippedItems":{},"mood":"EXCITED","currentStreak":1,"longestStreak":1,"lastActivityDate":"2026-05-05","updatedAt":"2026-05-05T15:29:28.311Z"}
+[PROGRESSION] Badges earned: 0
+3:29:28 PM [express] POST /api/adaptive/lessons/75c2f23d-5642-4065-ad2a-3e7b3b7f7efc/complete 200 in…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/72601d40-0043-4691-aefe-65419fa3bcdd/items/core-fe129f02-9a17-4921-9d12-bdfad2fa6337-1777994890489-0'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:28 PM [express] PATCH /api/daily-queue/72601d40-0043-4691-aefe-65419fa3bcdd/items/core-fe129f02…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+3:29:28 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 200 in 14ms :: {"id":…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+4:08:51 PM [express] GET /api/auth/me 304 in 39ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","n…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+4:08:51 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 304 in 27ms :: {"id":…
+4:08:51 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 200 in 39ms :: …
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+4:16:24 PM [express] GET /api/auth/me 304 in 17ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","n…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+4:16:24 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 304 in 15ms :: {"id":…
+4:16:24 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 304 in 8ms :: {…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+5:50:11 PM [express] GET /api/auth/me 304 in 12ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","n…
+5:50:12 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 304 in 14ms :: …
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+5:50:13 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 304 in 10ms :: {"id":…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/auth/me'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+5:57:05 PM [express] GET /api/auth/me 304 in 11ms :: {"id":"6ef60dff-eb74-45ae-9d50-4243acb957f2","n…
+[AUTH] Checking session: {
+  hasUserId: [33mfalse[39m,
+  hasChildId: [33mtrue[39m,
+  role: [32m'CHILD'[39m,
+  path: [32m'/api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2'[39m,
+  sessionID: [32m'cFkiehbNaT2wosJ1L6U19HEhPxQKpMzl'[39m
+}
+[AUTH] Authorized session
+5:57:06 PM [express] GET /api/children/6ef60dff-eb74-45ae-9d50-4243acb957f2/settings 304 in 11ms :: …
+5:57:06 PM [express] GET /api/daily-queue/6ef60dff-eb74-45ae-9d50-4243acb957f2 304 in 12ms :: {"id":…

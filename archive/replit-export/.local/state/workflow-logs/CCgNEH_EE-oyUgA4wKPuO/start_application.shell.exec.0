@@ -1,0 +1,13 @@
+[1G[0K⠙[1G[0K
+> rest-express@1.0.0 dev
+> NODE_ENV=development tsx server/index-dev.ts
+
+[1G[0K⠹[1G[0K[SESSION] Cookie config: { isReplit: [33mtrue[39m, isProduction: [33mfalse[39m, useSecureCookies: [33mtrue[39m }
+Checking if skills need to be seeded...
+Checking if curriculum needs to be seeded...
+3:38:41 AM [express] serving on port 5000
+Curriculum already seeded. Skipping.
+Legacy lesson templates already seeded (23 templates). Skipping legacy seed.
+Skills table already has 188 skills. Skipping legacy seed.
+V2 reading skills: inserted=0, skipped=6
+V2 reading templates: inserted=0, skipped=6
