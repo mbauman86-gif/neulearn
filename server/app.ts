@@ -100,7 +100,11 @@ export default async function runApp(
   server.listen({
     port,
     host: "0.0.0.0",
-    reusePort: true,
+    // `reusePort` (SO_REUSEPORT, for load-balancing across cluster workers) isn't
+    // supported on Windows sockets -- ENOTSUP. This is a single-process monolith
+    // (ARCHITECTURE.md S2.1), never clustered, so it was never doing anything here
+    // except blocking `npm run dev` from starting at all outside Replit/Linux.
+    // Found running the Elijah e2e spec locally (BUILD-PLAN.md Slice 1).
   }, () => {
     log(`serving on port ${port}`);
   });
