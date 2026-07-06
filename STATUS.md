@@ -1,0 +1,98 @@
+# Slice 0 — Status (overnight run, 2026-07-05)
+
+**Branch:** `slice-0-foundations` (off `slice-1-mastery-real`), 10 commits, all pushed to local branch only — no remote push, no deploy, per the run's instructions.
+
+**Bottom line: Slice 0 is partially complete, not done.** The safety-critical work (kill switches, Wall B schema, anti-theater guard, test harness) is finished and verified. The mechanical module split (BUILD-PLAN §Slice 0 item 3) is one-fifth done — `auth`, `community`, and `ai-tutor` are extracted; `children`, `curriculum`, `daily-queue`, `mastery`, and `lessons` are not. Nothing kid-facing was touched (no client/ changes), so this doesn't block anything that was already working.
+
+---
+
+## Readiness gate board
+
+`npm run readiness` — ran it for real, three times, honestly reported each time:
+
+| Leg | Status | Why |
+|---|---|---|
+| db-round-trip | **FAIL** (no creds) / **verified PASS** against a real local Postgres | No `DATABASE_URL` in this environment. Manually verified the leg's actual logic passes (220ms, real `select 1` round-trip) against a throwaway embedded-postgres instance — the code is correct, the environment just has no Neon credentials tonight. |
+| openai-ping | **FAIL** (no creds) / **verified real 401** against a fake key | No `OPENAI_API_KEY`. Manually verified the leg makes a genuine authenticated `models.list()` call — it 401'd against a deliberately fake key, proving it's not a stub. |
+| auth-flow | **FAIL** (skipped, prerequisites unmet) / **verified PASS** | Needs both legs above to even boot the app (routes.ts constructs an OpenAI client at import time and throws if the key is fully unset — see "found along the way" below). Manually verified the full parent-signup → child-creation → child-login → lesson-fetch chain passes against the local Postgres.
+
+**Net: the gate is correctly built and its logic is proven correct. It cannot go green tonight because this environment has no Neon `DATABASE_URL` or real `OPENAI_API_KEY` — that's an environment gap, not a Slice 0 gap.** Whoever has those credentials should run `npm run readiness` with them set; if it's not green at that point, that's a real finding, not a repeat of tonight's.
+
+---
+
+## What's actually done (verified, not claimed)
+
+All of this has passing tests as of the last commit (`26433b1`) — run `npm test` to reproduce; 21 tests, 5 files, all green.
+
+1. **Test harness** (`vitest.config.ts`, `tests/setup/`) — real local Postgres via `embedded-postgres` (not a mock), started fresh per run, schema pushed via `drizzle-kit push`. `server/db.ts` gained a `DB_DRIVER=node-postgres` seam for this; prod/dev path (`DB_DRIVER` unset → neon-serverless) is untouched. Playwright is wired (`playwright.config.ts`) but has zero specs — that's Slice 1/3's job (Elijah/Censabella checks), not this one's. **Run `npx playwright install` before writing the first e2e spec — browsers aren't fetched by `npm install`.**
+
+2. **Kill switches** (`server/core/safety/flags.ts`) — `COMMUNITY_ENABLED` and `AI_TUTOR_FREETEXT`, both default `false`, both return 403 before auth or body validation even runs. Verified with real supertest requests, not just code review.
+   - **Caught a real bug while testing this**: the first cut mounted both routers with `app.use(router)` (no path prefix), which makes Express run that router's `.use()` middleware against *every* request in the whole app, not just its own paths — briefly meant `AI_TUTOR_FREETEXT=false` would have 403'd literally everything, including community and every other route. Fixed by mounting at a path prefix (`app.use("/api/community", communityRouter)`). Worth remembering if anyone else adds a flag-gated router.
+
+3. **Wall B schema** (`shared/schema.ts`) — additive only, `drizzle-kit push` verified clean:
+   - `children.dateOfBirth` (nullable — no backfill for existing rows)
+   - `consent_records`, `moderation_events`, `child_data_access_log` (all new, unwritten — see "what Slice 1 needs" below)
+   - `users.deletedAt` / `children.deletedAt` (soft-delete lever; not yet honored by any query — nothing filters `WHERE deleted_at IS NULL` yet)
+
+4. **Signals widening** (`shared/schema.ts`) — `learning_signals.channel` column + composite index (nullable, no backfill), plus a new `learningSignalSchema` Zod discriminated union (mastery/disposition/fluency) for future writes. The **existing** write route (`/api/curriculum/signals/:childId`) still validates against the old `recordLearningSignalSchema` — nobody writes a `channel` yet. That rewiring is core/signals work, not done tonight.
+
+5. **Anti-theater test** (`tests/characterization/anti-theater.test.ts`) — calls `progressionEngine.updateChildMastery` 20x same-day/same-context and asserts it's pinned at `DEVELOPING`. This is a real guard against the May-2026 regression, not a placeholder.
+
+6. **Module extraction — 3 of ~9 modules, off `ARCHITECTURE.md` §2.2's map:**
+   - `server/modules/auth/routes.ts` — signup/login/logout/me/child-login/impersonation
+   - `server/modules/community/routes.ts` — all 22 routes, flag-gated
+   - `server/modules/ai-tutor/routes.ts` — all 5 routes, flag-gated
+   - `server/core/auth/requireAuth.ts`, `server/core/safety/flags.ts` — shared by the above
+   - Every extraction verified by: typecheck diff (confirms zero *new* errors vs. a captured 20-error baseline — see below), full test suite green, and for auth/community/ai-tutor specifically, dedicated characterization tests.
+
+7. **CI** (`.github/workflows/ci.yml`) — typecheck (informational, see below), test (hard gate, needs zero secrets — runs the same embedded-postgres harness), readiness (no-op until `DATABASE_URL`/`OPENAI_API_KEY` secrets exist in the repo). Not run for real yet — no GitHub Actions access from this environment — but syntactically it's standard boilerplate; verify the actual runs once pushed.
+
+8. **Characterization tests** for auth, children, and the kill-switched routes — written *before* the auth extraction, still green after it. `children`, `curriculum`, `daily-queue`, `mastery` routes are characterized only where the auth/children tests happen to exercise them incidentally (e.g. child creation) — not comprehensively, because those modules aren't being extracted yet.
+
+---
+
+## What's NOT done (the honest gap)
+
+- **`children`, `curriculum`, `daily-queue`, `mastery`, `lessons` modules** — still in `server/routes.ts` (4,517 lines now, down from 5,604) and `server/storage.ts` (untouched, 4,556 lines). Current route line ranges for whoever resumes this:
+  - children: 136–357 (CRUD), plus scattered `/api/children/:childId/*` sub-resources through ~2600
+  - curriculum: 3118–3237 (`/api/curriculum/*`)
+  - daily-queue: 3464–3642 (`/api/daily-queue/*`)
+  - mastery: 1526–1567 (`/api/children/:childId/mastery`, `/skills/reinforcement`), wraps `progressionEngine`
+  - lessons: 369–923 (`/api/plans/*`), 1592–3117 (`/api/adaptive/lessons/*`, audio, mastery-check, intervention) — **largest and most coupled, extract last, per ARCHITECTURE.md §2.2**
+  - social/buddy (`/api/social/*`, `/api/buddy-profile/*`, 3643–4516) and journey/legacy (`/api/journey/*`, 3238–3463) aren't even on the Slice 0 module list — they're `legacy`/quarantine candidates per ARCHITECTURE.md §7, untouched, correctly so.
+  - Extraction order per the architecture doc: children → curriculum → daily-queue → mastery → lessons. Each one should get its own characterization test *before* moving, the same pattern used for auth (commit `3e38fa0` then `811ee1a`).
+
+- **De-Replit + host** (BUILD-PLAN Slice 0 item 7) — not attempted. The run's instructions were explicit: no deploys anywhere, this is local foundation work. The direct-OpenAI env swap and object-storage retarget are also untouched — they're deploy-adjacent, not local-safety-adjacent, so they were deprioritized in favor of the safety/test items that were the actual ask.
+
+- **Wall B backbone is schema-only, not wired.** `consent_records`, `moderation_events`, `child_data_access_log` exist but nothing writes to them — no `SafetyService`, no `requireConsent` middleware, no `ageBand()`. That's explicitly Slice 1+ work per ARCHITECTURE.md §7 ("core/safety... is the only code that should read/write these directly"); Slice 0's job was the additive schema, which is done.
+
+- **`learning_signals.channel` has no backfill.** Existing rows (if any exist in a real deployment) have `channel = NULL`. A follow-up migration mapping historical `signalType` → channel (documented inline in the schema comment) is needed before any code starts filtering on `channel` in production.
+
+- **21 pre-existing TypeScript errors**, present on `slice-1-mastery-real` before this session touched anything (confirmed via `git stash` + typecheck diff before making any change). Not introduced by this session, not fixed by it either — see `.github/workflows/ci.yml`'s comment for why typecheck is informational-only in CI for now. Worth a dedicated pass, but doing it blind tonight (without tests covering the affected code) risked introducing real regressions for no Slice 0 benefit.
+
+---
+
+## What Slice 1 needs (per BUILD-PLAN.md, "The Elijah Path")
+
+Slice 1 can start now — nothing above blocks it:
+
+1. **`ChildShell` app-shell primitive** wrapping every child route (currently chrome is baked per-page).
+2. **Promote `useTextToSpeech`/`useKaraoke`** out of `LessonPlayerCub` into a `NarrationProvider` at the shell root — the engine itself (server audio cache, word timestamps) is untouched and doesn't need rebuilding, only its scope changes.
+3. **Tap-your-avatar + PIN-pad login** replacing the typed-username field in `ChildLogin.tsx` — resolves to the same `username`/`pinHash` server contract, no backend change needed.
+4. **Tier-0 home + nav** — icon-only, auto-narrated, ≤3 choices; hard-code every child to Tier 0 for this slice (the real `resolveTier()` dial is Slice 3).
+5. **One narrated math activity** end-to-end via the existing `LessonPlayerCub` path.
+6. **Signal writes** — every step should emit into the widened `learning_signals` feed with a real `channel` value (`fluency` for nav/narration events, `mastery` for the activity attempt) — this is the first code that will actually use the Slice 0 schema widening.
+7. **Elijah check** as an actual Playwright spec — `playwright.config.ts` is ready; run `npx playwright install` first, then write `tests/e2e/elijah.spec.ts` asserting no focusable text `<input>` on the child path and a narration call on every screen.
+
+None of Slice 1's scope requires the deferred `children`/`curriculum`/`daily-queue`/`mastery`/`lessons` extraction to be finished first — that split is a parallel-track cleanup, not a Slice 1 dependency, per BUILD-PLAN's own dependency graph ("Slice 1... and Slice 3's signal-taxonomy groundwork run in parallel [after Slice 0]").
+
+---
+
+## Resume point (if picking this back up as more Slice 0 work, not Slice 1)
+
+1. `git checkout slice-0-foundations`, `npm test` to confirm still green (21/21).
+2. Write a `children` characterization test (mirror `tests/characterization/children.test.ts`, which already exists but characterizes CRUD only — extend it, or add curriculum/daily-queue/mastery coverage) for whichever module you're about to extract next.
+3. Extract that module into `server/modules/<name>/routes.ts` as a Router (mirror `server/modules/auth/routes.ts` — no flag gating needed for these, unlike community/ai-tutor).
+4. Typecheck-diff against the current 20-error baseline (`DATABASE_URL="postgres://x:x@localhost:5432/x" npx tsc --noEmit -p tsconfig.json 2>&1 | grep "error TS"` — compare line-shifted output, not raw count, since pre-existing errors move as lines are removed).
+5. `npm test` — must stay at 21+ passing, 0 failing.
+6. Commit with the same pattern as `811ee1a` (what moved, why, what was verified).
