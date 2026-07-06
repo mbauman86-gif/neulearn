@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, json, boolean } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, json, boolean, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 
@@ -10,6 +10,10 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("PARENT"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  // Wall B (ARCHITECTURE.md §7) — soft-delete/right-to-delete. Root identity
+  // table; child-owned tables already cascade-delete from `children`/`users`,
+  // this is the lever for "delete without losing the audit trail" instead.
+  deletedAt: timestamp("deleted_at"),
 });
 
 export const children = pgTable("children", {
@@ -22,6 +26,14 @@ export const children = pgTable("children", {
   avatarUrl: text("avatar_url"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  // Wall B (ARCHITECTURE.md §7): "no DOB/age field anywhere — only grade (text).
+  // You cannot age-gate without age." Nullable — existing rows have none yet;
+  // treat as sensitive, derive an ageBand() rather than reading this directly
+  // outside core/safety. ISO date string (YYYY-MM-DD), matching this schema's
+  // existing text-date convention (see dailyQueues.date).
+  dateOfBirth: text("date_of_birth"),
+  // Wall B soft-delete/right-to-delete (see users.deletedAt above).
+  deletedAt: timestamp("deleted_at"),
 });
 
 export const childSettings = pgTable("child_settings", {
@@ -46,6 +58,65 @@ export const childSettings = pgTable("child_settings", {
   journeyPosition: integer("journey_position").notNull().default(0),
   growthPoints: integer("growth_points").notNull().default(0),
 });
+
+// ============================================
+// WALL B — CHILD SAFETY / PRIVACY CORE (ARCHITECTURE.md §7)
+// ============================================
+// Compliance backbone the prior attempts never built: consent, moderation,
+// and access audit. Additive only — no existing table or column touched.
+// core/safety (Slice 1+) is the only code that should read/write these
+// directly; everything else goes through its SafetyService interface.
+
+// Consent capture. Michael's own-kids alpha: his consent under his own
+// parental authority is the model record — the mechanism is exercised
+// from day one even though the external-counsel gate isn't triggered yet
+// (ARCHITECTURE.md §7 counsel checkpoint).
+export const consentRecords = pgTable("consent_records", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  grantingParentId: varchar("granting_parent_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  scope: text("scope").notNull(), // e.g. ALPHA_OWN_FAMILY | COMMUNITY | AI_TUTOR_LESSON_BOUND | CERTIFIED_TUTOR
+  policyVersion: text("policy_version").notNull(),
+  grantedAt: timestamp("granted_at").notNull().defaultNow(),
+  revokedAt: timestamp("revoked_at"),
+}, (table) => ({
+  childScopeIdx: index("consent_records_child_scope_idx").on(table.childId, table.scope),
+}));
+
+// Real moderation pipeline — replaces the bare isHidden/isReported booleans
+// (ARCHITECTURE.md §7: "nothing consumes them"). Those columns stay as-is on
+// their existing tables (extend, don't replace); this table is where a report
+// actually gets reviewed and actioned. entityType/entityId is a loose
+// reference (group_post, post_reply, parent_message, buddy_poke, ...) rather
+// than a typed FK per table, since moderation spans many entity types.
+export const moderationEvents = pgTable("moderation_events", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  entityType: text("entity_type").notNull(),
+  entityId: varchar("entity_id").notNull(),
+  reportedByUserId: varchar("reported_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  reason: text("reason"),
+  status: text("status").notNull().default("PENDING"), // PENDING | REVIEWED | ACTIONED | DISMISSED
+  action: text("action"), // HIDDEN | REMOVED | NO_ACTION, set once reviewed
+  reviewedByUserId: varchar("reviewed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  reviewedAt: timestamp("reviewed_at"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  entityIdx: index("moderation_events_entity_idx").on(table.entityType, table.entityId),
+  statusIdx: index("moderation_events_status_idx").on(table.status),
+}));
+
+// "We can show what we did with a kid's data" — table stakes for the counsel
+// review (ARCHITECTURE.md §7). Every read of child data logs who/what/why.
+export const childDataAccessLog = pgTable("child_data_access_log", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  accessedByUserId: varchar("accessed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  accessType: text("access_type").notNull(), // e.g. READ_PROFILE | READ_MASTERY | EXPORT | PARENT_DASHBOARD
+  purpose: text("purpose"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+}, (table) => ({
+  childIdx: index("child_data_access_log_child_idx").on(table.childId, table.createdAt),
+}));
 
 export const plans = pgTable("plans", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -1905,15 +1976,26 @@ export const learningSignals = pgTable("learning_signals", {
   childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
   lessonInstanceId: varchar("lesson_instance_id").references(() => lessonInstances.id, { onDelete: "cascade" }),
   skillId: varchar("skill_id").references(() => skills.id, { onDelete: "set null" }),
-  
+
   // Signal type
-  signalType: text("signal_type").notNull(), // QUESTION_ATTEMPT, HINT_USED, VOICE_ANSWER, SESSION_TIME, PRACTICE_ACTIVITY
-  
+  signalType: text("signal_type").notNull(), // QUESTION_ATTEMPT, HINT_USED, VOICE_ANSWER, SESSION_TIME, PRACTICE_ACTIVITY, +Wall A/C additions below
+
+  // ARCHITECTURE.md §3: "one signal-collection system, two dials" — every
+  // signal is tagged with a channel so core/mastery (Wall D), core/identity
+  // (Wall A), and core/interface (Wall C) can each cheaply filter their own
+  // slice of this one feed instead of three separate collectors. Nullable:
+  // existing rows predate this column and have no channel recorded yet —
+  // backfill by signalType (QUESTION_ATTEMPT/PRACTICE_ACTIVITY/HINT_USED/
+  // VOICE_ANSWER -> mastery, SESSION_TIME -> disposition) is a follow-up
+  // migration, not this one; additive-safe until then.
+  channel: text("channel"), // 'mastery' | 'disposition' | 'fluency'
+
   // Signal data (flexible JSON)
   data: json("data").$type<{
     questionId?: string;
     attemptNumber?: number;
     isCorrect?: boolean;
+    contextTag?: string;
     timeSpentSeconds?: number;
     hintLevel?: number; // 1, 2, 3 for progressive hints
     voiceConfidenceScore?: number; // 0-100 from AI validation
@@ -1921,10 +2003,13 @@ export const learningSignals = pgTable("learning_signals", {
     wasSkipped?: boolean;
     expressedFrustration?: boolean; // Detected from voice/behavior
     expressedConfidence?: boolean;
+    [key: string]: unknown; // disposition/fluency payloads vary by signalType — see learningSignalSchema
   }>().notNull(),
-  
+
   createdAt: timestamp("created_at").notNull().defaultNow(),
-});
+}, (table) => ({
+  childChannelIdx: index("learning_signals_child_channel_idx").on(table.childId, table.channel, table.createdAt),
+}));
 
 // Child learning profile - aggregated learning patterns
 export const childLearningProfile = pgTable("child_learning_profile", {
@@ -2001,6 +2086,85 @@ export const recordLearningSignalSchema = z.object({
   }),
 });
 export type RecordLearningSignal = z.infer<typeof recordLearningSignalSchema>;
+
+// ============================================
+// SIGNAL TAXONOMY — ONE FEED, THREE CHANNELS, TWO DIALS (ARCHITECTURE.md §3)
+// ============================================
+// recordLearningSignalSchema above is the legacy shape the one existing
+// write route (curriculum/signals) still validates against — left alone,
+// not a behavior change. This discriminated union is the widened taxonomy
+// core/signals (Slice 1+) validates new signal writes against, so a bad
+// payload shape fails at the boundary instead of silently rotting the
+// json blob (the exact failure mode ARCHITECTURE.md §3 calls out).
+export const SIGNAL_CHANNELS = ["mastery", "disposition", "fluency"] as const;
+export type SignalChannel = (typeof SIGNAL_CHANNELS)[number];
+
+const masterySignalSchema = z.object({
+  channel: z.literal("mastery"),
+  signalType: z.enum(["QUESTION_ATTEMPT", "PRACTICE_ACTIVITY", "HINT_USED", "VOICE_ANSWER"]),
+  data: z.object({
+    questionId: z.string().optional(),
+    attemptNumber: z.number().optional(),
+    isCorrect: z.boolean().optional(),
+    contextTag: z.string().optional(),
+    timeSpentSeconds: z.number().optional(),
+    hintLevel: z.number().optional(),
+    voiceConfidenceScore: z.number().optional(),
+    activityId: z.string().optional(),
+    wasSkipped: z.boolean().optional(),
+    expressedFrustration: z.boolean().optional(),
+    expressedConfidence: z.boolean().optional(),
+  }),
+});
+
+// Wall A (core/identity) — disposition channel. New signal types per
+// ARCHITECTURE.md §3; SESSION_TIME is the one that already existed.
+const dispositionSignalSchema = z.object({
+  channel: z.literal("disposition"),
+  signalType: z.enum([
+    "SESSION_TIME",
+    "SUBJECT_CHOICE",
+    "EXPLORE_VS_DEPTH",
+    "PERSISTENCE",
+    "HELP_SEEKING",
+    "CREATE_ACTION",
+    "RETURN_AFTER_SKIP",
+  ]),
+  data: z.object({
+    subject: z.string().optional(),
+    timeOfDay: z.string().optional(),
+    durationSeconds: z.number().optional(),
+    choseExploreOverDepth: z.boolean().optional(),
+    retriedAfterFailure: z.boolean().optional(),
+    hintStyle: z.string().optional(),
+    skippedThenReturned: z.boolean().optional(),
+  }).passthrough(),
+});
+
+// Wall C (core/interface) — fluency channel, all new (Slice 1+ narration
+// promotion is what starts emitting these).
+const fluencySignalSchema = z.object({
+  channel: z.literal("fluency"),
+  signalType: z.enum([
+    "NARRATION_REQUEST",
+    "READ_MODE_CHOICE",
+    "KARAOKE_SPEED_SET",
+    "NAV_EVENT",
+  ]),
+  data: z.object({
+    mode: z.string().optional(),
+    speed: z.number().optional(),
+    misTapCount: z.number().optional(),
+    timeToFirstTapMs: z.number().optional(),
+  }).passthrough(),
+});
+
+export const learningSignalSchema = z.discriminatedUnion("channel", [
+  masterySignalSchema,
+  dispositionSignalSchema,
+  fluencySignalSchema,
+]);
+export type LearningSignalInput = z.infer<typeof learningSignalSchema>;
 
 // ============================================
 // DAILY QUEUE (LEARNING OS) SYSTEM
