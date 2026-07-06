@@ -7,7 +7,7 @@
  *
  * Currently always renders Cub register. When Wise lands, switch on child.grade.
  */
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useLocation, useRoute } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LessonPlayerCub } from "@/components/v2/LessonPlayerCub";
@@ -20,6 +20,7 @@ import {
   AssessmentQuestion,
   type AssessmentQuestionData,
 } from "@/components/v2/primitives/AssessmentQuestion";
+import type { KaraokeAudioRef } from "@/components/v2/primitives/KaraokeText";
 import { apiRequest } from "@/lib/queryClient";
 
 interface InterventionResponse {
@@ -71,6 +72,7 @@ export default function LessonPage() {
   const [activeIntervention, setActiveIntervention] = useState<InterventionResponse | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
   const [recentWrongStreak, setRecentWrongStreak] = useState(0);
+  const [focalAudioRef, setFocalAudioRef] = useState<KaraokeAudioRef | undefined>();
 
   const { data: lesson, isLoading, error } = useQuery<LessonInstance>({
     queryKey: ["/api/adaptive/lessons", lessonId],
@@ -126,6 +128,41 @@ export default function LessonPage() {
       }
     },
   });
+
+  // Derive focal text early so the useEffect below can depend on it.
+  // When lesson is still loading, focalText is null and the effect is a no-op.
+  const focalText = lesson ? pickFocal(lesson, step).text : null;
+
+  // Fetch (or create) TTS audio for the current focal text whenever it changes. The
+  // "Show" step (the actual teaching content) is the one screen in the lesson flow
+  // that never narrated before this port -- Wall C's whole point is that nothing on
+  // the child path is silent. The server caches synthesis results (same /api/audio-cache
+  // endpoint useTextToSpeech uses), so replays are instant.
+  useEffect(() => {
+    if (!focalText) return;
+    let cancelled = false;
+    setFocalAudioRef(undefined);
+
+    fetch("/api/audio-cache", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text: focalText }),
+    })
+      .then((r) => (r.ok ? (r.json() as Promise<{ id: string }>) : null))
+      .then((data) => {
+        if (!cancelled && data?.id) {
+          setFocalAudioRef({ audioCacheId: data.id, text: focalText });
+        }
+      })
+      .catch(() => {
+        // Graceful: lesson still works, just no audio
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [focalText]);
 
   if (isLoading || !lesson) {
     return (
@@ -236,6 +273,7 @@ export default function LessonPage() {
         focalText={focal.text}
         focalEmphasis={focal.emphasis}
         caption={focal.caption}
+        focalAudio={focalAudioRef}
         focalContent={focalContent}
         currentStep={step}
         onStepTap={(s) => {

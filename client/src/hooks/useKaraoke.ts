@@ -13,10 +13,16 @@
  *   2. Otherwise, the hook returns plaintext-only state — words are rendered without
  *      audio playback. Graceful fallback for legacy lessons that haven't been TTS'd yet.
  *
- * TODO(server): the `/api/audio-cache/:id` endpoint doesn't exist yet — see Slice 1
- * tasks. When it lands, this hook is already wired.
+ * Ported from the original Replit build's later revision (archive/replit-export on
+ * replit-export-archive) — that version fixed a real stale-closure bug the rebuild had
+ * regressed to: the RAF tick loop read `activeWordIndex`/`audioBuffer` from the render
+ * closure, so once `play()` scheduled the loop it kept comparing against whatever those
+ * values were at that instant, never the live ones. This rewrite reads word timestamps
+ * and playback speed from refs instead, so the tick loop is never stale, plus proper
+ * teardown between `audioCacheId` changes (revoke the old blob URL, null out `onended`
+ * before creating the next `Audio`).
  */
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useCallback } from "react";
 
 export type KaraokeSpeed = 0.7 | 0.85 | 1.0;
 
@@ -63,22 +69,37 @@ export function useKaraoke({
 }: UseKaraokeOptions): KaraokeState {
   const words = useMemo(() => text.split(/\s+/).filter(Boolean), [text]);
 
-  const [audioBuffer, setAudioBuffer] = useState<AudioCacheResponse | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [activeWordIndex, setActiveWordIndex] = useState(-1);
   const [playedWordIndexes, setPlayedWordIndexes] = useState<Set<number>>(new Set());
-  const [speed, setSpeed] = useState<KaraokeSpeed>(defaultSpeed);
+  const [speed, setSpeedState] = useState<KaraokeSpeed>(defaultSpeed);
+  const [hasAudio, setHasAudio] = useState(false);
 
+  // Stable refs that the RAF loop reads so it never captures stale closure values.
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioUrlRef = useRef<string | null>(null);
+  const timestampsRef = useRef<AudioCacheResponse["wordTimestamps"]>([]);
   const rafRef = useRef<number | null>(null);
+  const speedRef = useRef<KaraokeSpeed>(defaultSpeed);
+
+  // Keep speedRef (and any already-playing element) in sync with speed changes.
+  useEffect(() => {
+    speedRef.current = speed;
+    if (audioElRef.current) audioElRef.current.playbackRate = speed;
+  }, [speed]);
 
   // Fetch audio + timestamps when audioCacheId changes.
   useEffect(() => {
-    if (!audioCacheId) return;
+    if (!audioCacheId) {
+      setHasAudio(false);
+      return;
+    }
+
     let cancelled = false;
     setIsLoading(true);
+    setHasAudio(false);
+
     fetch(`/api/audio-cache/${audioCacheId}`, { credentials: "include" })
       .then((r) => {
         if (!r.ok) throw new Error("audio fetch failed");
@@ -86,13 +107,24 @@ export function useKaraoke({
       })
       .then((body) => {
         if (cancelled) return;
-        setAudioBuffer(body);
+        timestampsRef.current = body.wordTimestamps ?? [];
         const blob = new Blob(
           [Uint8Array.from(atob(body.audio), (c) => c.charCodeAt(0))],
-          { type: body.audioType },
+          { type: body.audioType ?? "audio/mpeg" },
         );
+        if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
         const url = URL.createObjectURL(blob);
         audioUrlRef.current = url;
+
+        const audio = new Audio(url);
+        audio.playbackRate = speedRef.current;
+        audio.onended = () => {
+          setIsPlaying(false);
+          setActiveWordIndex(-1);
+          if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+        };
+        audioElRef.current = audio;
+        setHasAudio(true);
       })
       .catch(() => {
         // Silent failure — falls back to plaintext rendering.
@@ -100,12 +132,26 @@ export function useKaraoke({
       .finally(() => {
         if (!cancelled) setIsLoading(false);
       });
+
     return () => {
       cancelled = true;
+      if (audioElRef.current) {
+        audioElRef.current.pause();
+        audioElRef.current.onended = null;
+        audioElRef.current = null;
+      }
+      if (rafRef.current !== null) {
+        cancelAnimationFrame(rafRef.current);
+        rafRef.current = null;
+      }
+      setIsPlaying(false);
+      setActiveWordIndex(-1);
+      setPlayedWordIndexes(new Set());
+      setHasAudio(false);
     };
   }, [audioCacheId]);
 
-  // Cleanup audio URL on unmount.
+  // Cleanup blob URL and RAF on unmount.
   useEffect(() => {
     return () => {
       if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
@@ -113,84 +159,103 @@ export function useKaraoke({
     };
   }, []);
 
-  function ensureAudioElement(): HTMLAudioElement | null {
-    if (!audioUrlRef.current) return null;
-    if (!audioElRef.current) {
-      const audio = new Audio(audioUrlRef.current);
-      audio.onended = () => {
-        setIsPlaying(false);
-        setActiveWordIndex(-1);
-        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-      };
-      audioElRef.current = audio;
-    }
-    audioElRef.current.playbackRate = speed;
-    return audioElRef.current;
-  }
+  // RAF tick — reads from refs only, never stale closures.
+  const tick = useCallback(() => {
+    const audio = audioElRef.current;
+    const ts = timestampsRef.current;
+    if (!audio || audio.paused || audio.ended) return;
 
-  function tickWordTimings() {
-    if (!audioElRef.current || !audioBuffer) return;
-    const t = audioElRef.current.currentTime;
-    const idx = audioBuffer.wordTimestamps.findIndex((w) => t >= w.start && t < w.end);
-    if (idx !== -1 && idx !== activeWordIndex) {
-      setActiveWordIndex(idx);
+    const t = audio.currentTime;
+
+    let idx = -1;
+    for (let i = 0; i < ts.length; i++) {
+      if (t >= ts[i].start && t < ts[i].end) {
+        idx = i;
+        break;
+      }
+    }
+
+    setActiveWordIndex(idx);
+    if (idx > 0) {
       setPlayedWordIndexes((prev) => {
+        let changed = false;
         const next = new Set(prev);
-        for (let i = 0; i < idx; i++) next.add(i);
-        return next;
+        for (let i = 0; i < idx; i++) {
+          if (!next.has(i)) { next.add(i); changed = true; }
+        }
+        return changed ? next : prev;
       });
     }
-    rafRef.current = requestAnimationFrame(tickWordTimings);
-  }
 
-  const play = () => {
-    const audio = ensureAudioElement();
+    rafRef.current = requestAnimationFrame(tick);
+  }, []);
+
+  const play = useCallback(() => {
+    const audio = audioElRef.current;
     if (!audio) return;
-    audio.playbackRate = speed;
+    audio.playbackRate = speedRef.current;
     audio.play().catch(() => undefined);
     setIsPlaying(true);
-    rafRef.current = requestAnimationFrame(tickWordTimings);
-  };
+    if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+    rafRef.current = requestAnimationFrame(tick);
+  }, [tick]);
 
-  const pause = () => {
+  const pause = useCallback(() => {
     audioElRef.current?.pause();
     setIsPlaying(false);
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-  };
+  }, []);
 
-  const stop = () => {
-    if (audioElRef.current) {
-      audioElRef.current.pause();
-      audioElRef.current.currentTime = 0;
+  const stop = useCallback(() => {
+    const audio = audioElRef.current;
+    if (audio) {
+      audio.pause();
+      audio.currentTime = 0;
     }
     setIsPlaying(false);
     setActiveWordIndex(-1);
     setPlayedWordIndexes(new Set());
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
-  };
+  }, []);
 
-  const playWord = (index: number) => {
-    if (!audioBuffer || !audioElRef.current) {
-      // Without audio we just visually pulse via activeWordIndex.
+  const playWord = useCallback(
+    (index: number) => {
+      const audio = audioElRef.current;
+      const ts = timestampsRef.current;
+
+      if (!audio || !ts.length) {
+        // Without audio we just visually pulse via activeWordIndex.
+        setActiveWordIndex(index);
+        window.setTimeout(() => setActiveWordIndex(-1), 600);
+        return;
+      }
+
+      const entry = ts[Math.min(index, ts.length - 1)];
+      if (!entry) return;
+
+      audio.currentTime = entry.start;
+      audio.playbackRate = speedRef.current;
+      audio.play().catch(() => undefined);
       setActiveWordIndex(index);
-      window.setTimeout(() => setActiveWordIndex(-1), 600);
-      return;
-    }
-    const ts = audioBuffer.wordTimestamps[index];
-    if (!ts) return;
-    audioElRef.current.currentTime = ts.start;
-    audioElRef.current.playbackRate = speed;
-    audioElRef.current.play().catch(() => undefined);
-    setActiveWordIndex(index);
-    rafRef.current = requestAnimationFrame(tickWordTimings);
-    // Stop after this single word ends.
-    const stopAfter = (ts.end - ts.start) / speed;
-    window.setTimeout(() => {
-      audioElRef.current?.pause();
-      setIsPlaying(false);
-      setActiveWordIndex(-1);
-    }, stopAfter * 1000 + 80);
-  };
+      setIsPlaying(true);
+      if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(tick);
+
+      // Stop after this single word ends.
+      const stopAfterMs = ((entry.end - entry.start) / speedRef.current) * 1000 + 80;
+      window.setTimeout(() => {
+        if (audioElRef.current) audioElRef.current.pause();
+        setIsPlaying(false);
+        setActiveWordIndex(-1);
+        if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
+      }, stopAfterMs);
+    },
+    [tick],
+  );
+
+  const setSpeed = useCallback((s: KaraokeSpeed) => {
+    setSpeedState(s);
+  }, []);
 
   return {
     words,
@@ -198,7 +263,7 @@ export function useKaraoke({
     playedWordIndexes,
     isPlaying,
     isLoading,
-    hasAudio: !!audioBuffer,
+    hasAudio,
     speed,
     play,
     pause,

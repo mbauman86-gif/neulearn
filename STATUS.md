@@ -4,6 +4,20 @@
 
 **Bottom line: Slice 1 is done and gated.** Every BUILD-PLAN.md Slice 1 scope item is implemented, and the Elijah check runs as a real Playwright spec, not a vibe check. Ran it twice in a row for stability; both green.
 
+## Follow up port from the original Replit export (2026-07-06, same day)
+
+The original `colin247/Neulearn` repl was exported via the browser zip endpoint and diffed file by file against this rebuild (full report in conversation history; the archive itself lives on the `replit-export-archive` branch, not merged here). Three items came out of that diff as real gaps worth porting immediately, and landed in this follow up commit. A fourth item reported as a gap turned out not to be one; see the correction below.
+
+1. **`client/src/hooks/useKaraoke.ts`** replaced with the repl's later, hardened revision. Our version had a real stale closure bug: the `requestAnimationFrame` tick loop read `activeWordIndex` and the audio buffer from the render closure, so once `play()` scheduled the loop it kept comparing against whatever those values were at that instant, never the live ones. The repl's rewrite reads word timestamps and speed from refs instead, plus proper teardown between `audioCacheId` changes. Same public `KaraokeState` interface, confirmed against `KaraokeText.tsx`'s usage before swapping, drop in replacement.
+2. **`client/src/pages/v2/LessonPage.tsx`** now fetches `/api/audio-cache` for the current focal text and wires it into `LessonPlayerCub`'s `focalAudio` prop. Before this, the lesson's "Show" step, the actual teaching content, was the one screen in the child path that never narrated. Wall C's whole point is that nothing on the child path is silent; this closes that gap using the same audio cache endpoint already in use everywhere else.
+3. **`scripts/prewarm.ts`** copied in and wired to `npm run prewarm`. Standalone script that pre warms the karaoke audio cache for every V2 reading template passage; replaces the manual curl instructions in `ENV.md` with a real idempotent script.
+
+**Correction to the earlier report:** `.stitch/` (the design system source, `BRIEF.md`, `DESIGN.md`, six screen mockups) was reported as missing from the rebuild. That was wrong. It was already present on this branch, committed in `e003cd8 feat: editorial stance + visual rebuild foundation`, inherited from `architecture-design`. The earlier check ran a plain directory listing while the shell's working directory was on the `replit-export-archive` branch instead of this one, a real investigation error, not a rebuild gap. Confirmed by diffing the copied files against `HEAD`: byte identical, zero diff. No port needed; nothing changed here.
+
+**Verification:** typecheck stayed at the same 20 pre existing errors (zero new, none in the touched files), `npm test` still 21 of 21, and `npx playwright test` re ran the Elijah spec clean after the port. The Elijah spec drives a real Chromium browser through the exact goal, show, try, check, done flow this port touches (`LessonPage.tsx`, and `KaraokeText`'s use of the rewritten `useKaraoke.ts`), so that pass is the real functional verification for this change, not just a typecheck. What it does not cover: hearing the actual synthesized audio play back with a real voice, since that needs a live `OPENAI_API_KEY` and a persistent Postgres this machine does not have configured (the same gap already logged in the readiness gate section below). No manual browser click through was done for that reason; nothing here claims one was.
+
+**Holding here per instruction.** Slice 3 does not start until the real Elijah test (with Michael's actual son, on a real device, per `RUN-FOR-ELIJAH.md`) and Michael's next word.
+
 ## The Elijah check
 
 `tests/e2e/elijah.spec.ts` drives the full path: tap avatar, PIN pad, home (Today), tap the math item, goal, show, try (answer), check (answer again), done, complete, back on Today. It asserts:
