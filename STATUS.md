@@ -1,3 +1,48 @@
+# Slice 1 Status (2026-07-06)
+
+**Branch:** `slice-1-talking-login` (off `slice-0-foundations`). No deploy attempted, per the run's instructions.
+
+**Bottom line: Slice 1 is done and gated.** Every BUILD-PLAN.md Slice 1 scope item is implemented, and the Elijah check runs as a real Playwright spec, not a vibe check. Ran it twice in a row for stability; both green.
+
+## The Elijah check
+
+`tests/e2e/elijah.spec.ts` drives the full path: tap avatar, PIN pad, home (Today), tap the math item, goal, show, try (answer), check (answer again), done, complete, back on Today. It asserts:
+
+- zero focusable text `<input>` anywhere on the path, checked at eight points across login, home, and every lesson step
+- narration fires on login, home, and inside the activity, asserted against the actual `/api/audio-cache` POST bodies the browser sent, not just "some fetch happened"
+- a real mastery signal landed: after the run, `child_skill_progress` has a row for Elijah's math skill with `mastery_level` not `NOT_STARTED` and `attempt_count` at least 2, queried directly against the seeded Postgres, not read back through the API
+
+The activity content and its audio are pre seeded (a real math skill, "Add and Subtract within 5", a real `lesson_instance` with number type questions, and the audio cache pre warmed by content hash), so the path never needs a live OpenAI call. See `tests/setup/e2eGlobalSetup.ts` for exactly what's seeded and why.
+
+## What's actually done (verified, not claimed)
+
+1. **NarrationProvider** (`client/src/lib/useNarration.tsx`) promotes `useTextToSpeech` from `LessonPlayerCub`/`AssessmentQuestion` only scope to a shell level primitive (`ChildShell`). Every `speak()` call also fires a fluency channel `NARRATION_REQUEST` signal, the first code to actually write the `channel` column Slice 0 added to `learning_signals`.
+2. **Tap avatar plus PIN pad login** (`client/src/components/ChildLogin.tsx`). The typed username field and the four separate PIN `<input>` boxes are gone. Avatar taps resolve to the existing `username`/`pinHash` server contract via a device roster cached to localStorage (`client/src/lib/deviceRoster.ts`) when a parent's own session lists their children. No new unauthenticated endpoint.
+3. **Cub tier home plus activity.** `TodayPage` narrates a greeting on mount. `QueueCard`'s speaker icon is now actually tappable, it only rendered as a static icon before. The lesson goal and each assessment question already auto narrated, that part was real before this slice, just scoped wrong (lesson only, not the shell).
+4. **Real mastery wiring.** `POST /api/adaptive/lessons/:lessonId/attempt` now calls `progressionEngine.updateChildMastery`, not just `recordLearningSignal`. Before this slice only the separate mastery check flow called it, so completing an ordinary lesson never actually moved `child_skill_progress`. Verified by the Elijah spec's direct DB query, not by reading the code and assuming.
+5. **Two real bugs found and fixed along the way** (not part of the ask, but blocking it):
+   - `TodayPage.tsx` read `item.section`; the server's `DailyQueueItem` type calls it `type`. Every real, non demo, queue item was resolving an undefined section and icon. Would have crashed on Elijah's actual Today screen the first time it ran against real data.
+   - `server/app.ts`'s `listen()` passed `reusePort: true`. Windows sockets do not support `SO_REUSEPORT`, so `npm run dev` could not start at all on this machine before this fix. Not urgent from a cloud or Replit perspective, urgent for anyone testing locally on Windows, which is exactly the "run it for Elijah today" ask.
+6. **`tests/setup/e2eGlobalSetup.ts` does not use Playwright's `webServer` option.** Playwright starts `webServer` as a plugin setup task that runs before `globalSetup` (confirmed by reading `node_modules/playwright/lib/runner/index.js`), so a `webServer` launched dev server would boot before the seeded `DATABASE_URL` exists. This script spawns and tears down the dev server itself, after seeding.
+
+## What's NOT done (the honest gap)
+
+- **Tier 1 (Ranger) and Tier 2 (Scholar) don't exist.** Slice 1 hard codes Tier 0 for every child, exactly as BUILD-PLAN.md specifies for this slice. `core/interface.resolveTier()` is still Slice 3 work.
+- **`core/identity`, the disposition channel, and the two dial divergence are untouched** (Slice 3).
+- **The children, curriculum, daily queue, mastery, and lessons module extraction from Slice 0 is still not done** (still sitting in `server/routes.ts` and `server/storage.ts`). Nothing in Slice 1 needed it, per BUILD-PLAN's own dependency graph, and nothing in Slice 1 did it either.
+- **The mastery wiring fix only covers the `/attempt` route.** The separate `/api/mastery-check/:lessonId/score` route already called `updateChildMastery` before this slice and is unchanged.
+- **No deploy attempted**, per the run's instructions. De Replit and hosting (BUILD-PLAN Slice 0 item 7) is still untouched.
+- **Real device or tablet testing with the actual Elijah has not happened yet.** This status only covers automated and code level verification. `RUN-FOR-ELIJAH.md` has the one time setup steps for Michael to do that today.
+- **Legacy v1 child routes** (`/child/home`, `ChildHome.tsx`) are untouched and still text dependent. The narrated path lives entirely at `/v2/child/today` and `/v2/child/lesson/:lessonId`. `ChildLogin` now redirects there instead of the legacy route.
+
+## Resume point
+
+1. `git checkout slice-1-talking-login`, `npm test` (21 of 21) and `npx playwright test` (1 of 1) to confirm still green.
+2. Slice 3 is the natural next step per BUILD-PLAN's dependency graph (needs this slice's shell plus Slice 0's widened signal feed).
+3. If picking up more Slice 0 cleanup instead (module extraction), the original Slice 0 resume point below still applies. Nothing in this slice changed those line ranges except the two line `reusePort` removal in `server/app.ts` and the new mastery call inside the `/attempt` route in `routes.ts`.
+
+---
+
 # Slice 0 — Status (overnight run, 2026-07-05)
 
 **Branch:** `slice-0-foundations` (off `slice-1-mastery-real`), 10 commits, all pushed to local branch only — no remote push, no deploy, per the run's instructions.
