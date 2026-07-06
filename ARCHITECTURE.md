@@ -244,9 +244,25 @@ Never `"94% complete"`. Completion percentage and attempt counts are explicitly 
 - **Audit.** Add `child_data_access_log` — who/what read child data — because "we can show what we did with a kid's data" is table stakes for the counsel review.
 - **Gate the live surfaces now** (§0): `community/*` and free-text `ai-tutor` behind `COMMUNITY_ENABLED` / `AI_TUTOR_FREETEXT`, default `false`, returning `403`.
 
+### The two communication walls — canonical design intent (Michael, final)
+
+These are the rules the rebuilt community and AI surfaces must satisfy by *architecture*, not by policy-after-the-fact. Both replace the current ungated implementations (§0), which Slice 0 removes outright.
+
+**Wall B-1 — Kid messaging (parent-gated, in-app, closed graph).**
+- **Mutual parental approval, both sides.** A friend link is active only when *both* children's parents have approved it. This extends the existing `buddy_links` double-approval states — that gate is correct and is kept; free-form messaging is what's added on top of it, not a new approval model.
+- **Kids message only inside the app, only with approved friends.** No email/SMS/off-platform bridge; no discovery-to-DM path. The message graph is the approved-friend graph and nothing else.
+- **Adults NEVER message kids** — with exactly two exceptions: (1) a child's **own parent**, and (2), as a *possible future tier only*, a **certified tutor**. There is no general adult→child channel, ever.
+- **Certified-tutor slot: design the seam, gate it hard.** Model the tutor role and a `tutor_credential` verification requirement now (so the data model isn't retrofitted later), but ship it disabled behind its own flag distinct from `COMMUNITY_ENABLED`. Enabling it requires identity + credential verification **and** its own counsel review — it does not ride in on the general community gate.
+- Kid-to-kid **safety-by-restriction** (pre-written reactions/pokes) remains the default surface; free-text kid↔kid messaging is the approved-friend-only escalation on top of it, moderated (`moderation_events`), never a bypass of the approval graph.
+
+**Wall B-2 — AI chat is the kid's LESSON HELPER, not an open-ended companion.**
+- The rebuilt AI channel is **lesson-bound by architecture**: its context is constrained to the current lesson (skill, step, the child's attempt), and it cannot free-roam into open-ended conversation. This is a structural constraint, not a prompt guideline — the request is scoped to a lesson instance server-side, and input outside that scope is refused.
+- This **materially shrinks the safety surface** versus the current `ai_teacher` free-text implementation (`routes.ts:4759–5119`), which sends arbitrary child input to OpenAI. A lesson-grounded helper has a bounded input space and a bounded purpose; an open companion does not.
+- `AI_TUTOR_FREETEXT` is therefore reframed: **Slice 0 kills the current ungated free-text path outright**, and the flag's "on" state means *lesson-bound helper*, not *free-text tutor*. The open-ended companion is not a later tier of this — it is out of scope by design.
+
 ### The counsel checkpoint (hard gate, marked)
 
-> 🚧 **COUNSEL GATE.** External children's-privacy counsel must engage **before** either condition is met: (a) any community/social feature un-gates, or (b) any child data from outside Michael's immediate family enters the system. Internal alpha on Michael's own kids under his own parental authority proceeds without external counsel. Wall B's backbone (consent/age/moderation/retention/audit) is built *now* so the gate is a review, not a rebuild — but no `COMMUNITY_ENABLED=true`, and no second family, ships without it. This gate is called out again at Slice 5 in `BUILD-PLAN.md` and must not be quietly stepped over.
+> 🚧 **COUNSEL GATE.** External children's-privacy counsel must engage **before** any of: (a) any community/social feature un-gates, (b) any child data from outside Michael's immediate family enters the system, or (c) the certified-tutor slot (Wall B-1) is enabled — which requires its *own* counsel review plus identity/credential verification, on top of the general gate. Internal alpha on Michael's own kids under his own parental authority proceeds without external counsel. Wall B's backbone (consent/age/moderation/retention/audit) is built *now* so the gate is a review, not a rebuild — but no `COMMUNITY_ENABLED=true`, no certified-tutor channel, and no second family, ships without it. This gate is called out again at Slice 5 in `BUILD-PLAN.md` and must not be quietly stepped over.
 
 ---
 

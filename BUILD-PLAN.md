@@ -38,7 +38,7 @@ Slice 5  Community (COUNSEL-GATED)        🚧 nothing ships without external co
 3. **Characterization tests, then module split** — capture current behavior of the hot paths, *then* extract `auth` → `children` → `curriculum` → `daily-queue` → `mastery` → `lessons` from the `routes.ts`/`storage.ts` monoliths into `modules/` + `core/` per ARCHITECTURE §2.2. Enforce the store-access rule.
 4. **`core/signals` widening** — add `channel` column + index; formalize `data` as a Zod discriminated union; keep the single write path.
 5. **Wall B floor (§7)** — add `children.dateOfBirth` + `ageBand()`; `consent_records` + `requireConsent` middleware; `moderation_events`; `child_data_access_log`; soft-delete/retention fields.
-6. **Pre-alpha safety gate (§0)** — put `community/*` and free-text `ai-tutor` behind `COMMUNITY_ENABLED=false` / `AI_TUTOR_FREETEXT=false` → `403`. Add a test asserting they're unreachable when off.
+6. **Pre-alpha safety gate (§0)** — put `community/*` and free-text `ai-tutor` behind `COMMUNITY_ENABLED=false` / `AI_TUTOR_FREETEXT=false` → `403`. Add a test asserting they're unreachable when off. **Kill the current ungated `ai_teacher` free-text path outright** (`routes.ts:4759–5119`) — it sends arbitrary child input to OpenAI; it is not gated-for-later, it is removed. The rebuilt lesson-bound helper (Wall B-2) is part of lesson delivery (Slice 1 onward, scoped server-side to a lesson instance), and `AI_TUTOR_FREETEXT` "on" means *lesson-bound helper*, never *free-text tutor*.
 7. **De-Replit + host** — direct OpenAI (env swap), object storage target swap, deploy the modular monolith to Railway + Neon (ARCHITECTURE §8).
 
 **Persona gate:** none (infra slice).
@@ -113,12 +113,16 @@ Slice 5  Community (COUNSEL-GATED)        🚧 nothing ships without external co
 
 ## Slice 5 — Community 🚧 COUNSEL-GATED
 
-> 🚧 **HARD GATE — do not start without external children's-privacy counsel engaged.** Per ARCHITECTURE §7 and the brief §6: counsel must review **before** any community feature un-gates **or** any child data from outside Michael's immediate family enters the system. This slice re-enables `COMMUNITY_ENABLED` / `AI_TUTOR_FREETEXT` — which is precisely the trigger. It cannot begin until: (a) Slice 0's Wall B backbone is real (consent, age-gating, moderation pipeline, retention, audit), **and** (b) counsel has signed off in writing.
+> 🚧 **HARD GATE — do not start without external children's-privacy counsel engaged.** Per ARCHITECTURE §7 and the brief §6: counsel must review **before** any community feature un-gates **or** any child data from outside Michael's immediate family enters the system. This slice re-enables `COMMUNITY_ENABLED` — the trigger. It cannot begin until: (a) Slice 0's Wall B backbone is real (consent, age-gating, moderation pipeline, retention, audit), **and** (b) counsel has signed off in writing. (Note: the AI lesson helper is **not** part of this slice — it's lesson-bound, rebuilt with lesson delivery, and never a free-text companion; see Wall B-2.)
 
-**Scope (design-ready, build-blocked):** stand up real moderation on the existing (gated) community + buddy schema; identity verification for adults; the parent-approved-contacts-only model (Messenger-Kids pattern) on top of the salvaged kid-to-kid safety-by-restriction default. Keep pre-written-reactions-only between children; free-text stays adult-only and moderated.
+**Scope — the two messaging walls made real (ARCHITECTURE Wall B-1), design-ready, build-blocked:**
+- **Kid messaging:** mutual parental approval both sides (extends the existing `buddy_links` double-approval gate); kids message **only** in-app, **only** with approved friends; free-text kid↔kid rides on top of the approved-friend graph and is moderated (`moderation_events`), never a bypass of it. Pre-written reactions/pokes remain the default surface.
+- **Adults never message kids** except a child's **own parent**. No general adult→child channel exists.
+- **Certified-tutor slot:** model the `tutor` role + `tutor_credential` verification now, ship it **disabled behind its own flag** (distinct from `COMMUNITY_ENABLED`); enabling it needs identity + credential verification **and** its own counsel review. Do not let it ride in on the general community gate.
+- Parent community (groups/posts/connections/messages): real moderation + `requireConsent` on the existing gated schema; adult identity verification.
 
 **Persona gate:** counsel sign-off is the gate. No persona check substitutes for it.
-**Quality gate:** moderation pipeline demonstrably works; no free-text path bypasses `requireConsent`; audit log captures all child-data access; counsel review documented.
+**Quality gate:** moderation pipeline demonstrably works; no message path bypasses `requireConsent` or the approval graph; no adult→kid path exists outside own-parent (and, if ever, the separately-gated certified tutor); audit log captures all child-data access; counsel review documented.
 
 ---
 
