@@ -15,6 +15,39 @@ const APPLY_ITEMS_PER_DAY = 1; // Number of transfer/application items
 
 type SkillWithProgress = Skill & { progress?: ChildSkillProgress };
 
+// Visible adapting (v1-plan.md): dayLength changes HOW MANY cards are on Today.
+// short = a lighter day (same skills spread over more days); stretch = an extra
+// apply item for a child who finishes fast and accurately.
+function countsForDayLength(dayLength: string | undefined): {
+  core: number; review: number; apply: number;
+} {
+  switch (dayLength) {
+    case "short": return { core: 2, review: 1, apply: 0 };
+    case "stretch": return { core: 3, review: 2, apply: 2 };
+    default: return { core: CORE_ITEMS_PER_DAY, review: REVIEW_ITEMS_PER_DAY, apply: APPLY_ITEMS_PER_DAY };
+  }
+}
+
+// Visible adapting: subjectOrderBias changes the ORDER of Today's cards so a
+// favourite subject appears earlier. Devotional stays last. Stable within a
+// subject group, and `order` is renumbered so the client renders the new order.
+function applySubjectOrderBias(items: DailyQueueItem[], bias: string[]): DailyQueueItem[] {
+  if (!bias || bias.length === 0) return items;
+  const rank = (subject: string | undefined) => {
+    if (!subject) return bias.length + 1;
+    const i = bias.indexOf(subject);
+    return i === -1 ? bias.length : i;
+  };
+  const devotionals = items.filter((it) => it.type === "DEVOTIONAL");
+  const learning = items.filter((it) => it.type !== "DEVOTIONAL");
+  const reordered = learning
+    .map((it, idx) => ({ it, idx }))
+    .sort((a, b) => rank(a.it.subject) - rank(b.it.subject) || a.idx - b.idx)
+    .map((x) => x.it);
+  const final = [...reordered, ...devotionals];
+  return final.map((it, i) => ({ ...it, order: i }));
+}
+
 export async function generateDailyQueue(childId: string, date: string): Promise<DailyQueueItem[]> {
   const child = await storage.getChildById(childId);
   if (!child) throw new Error("Child not found");
@@ -22,11 +55,15 @@ export async function generateDailyQueue(childId: string, date: string): Promise
   const settings = await storage.getChildSettings(childId);
   const enabledSubjects = settings?.subjectsEnabled || ["READING", "MATH", "CHARACTER"];
 
+  // Visible adapting dials (absent row == defaults == no adaptation applied).
+  const adaptState = await storage.getChildAdaptationState(childId);
+  const counts = countsForDayLength(adaptState?.dayLength);
+
   const items: DailyQueueItem[] = [];
   let orderIndex = 0;
 
   // 1. CORE LEARNING - New skills to learn based on prerequisites
-  const coreItems = await selectCoreSkills(childId, child.grade, enabledSubjects, CORE_ITEMS_PER_DAY);
+  const coreItems = await selectCoreSkills(childId, child.grade, enabledSubjects, counts.core);
   for (const skill of coreItems) {
     items.push({
       id: `core-${skill.id}-${Date.now()}-${orderIndex}`,
@@ -42,7 +79,7 @@ export async function generateDailyQueue(childId: string, date: string): Promise
   }
 
   // 2. SPIRAL REVIEW - Previously learned skills that need reinforcement
-  const reviewItems = await selectReviewSkills(childId, enabledSubjects, REVIEW_ITEMS_PER_DAY);
+  const reviewItems = await selectReviewSkills(childId, enabledSubjects, counts.review);
   for (const skill of reviewItems) {
     items.push({
       id: `review-${skill.id}-${Date.now()}-${orderIndex}`,
@@ -58,7 +95,7 @@ export async function generateDailyQueue(childId: string, date: string): Promise
   }
 
   // 3. APPLY - Transfer-level practice for mastered skills
-  const applyItems = await selectApplySkills(childId, enabledSubjects, APPLY_ITEMS_PER_DAY);
+  const applyItems = await selectApplySkills(childId, enabledSubjects, counts.apply);
   for (const skill of applyItems) {
     items.push({
       id: `apply-${skill.id}-${Date.now()}-${orderIndex}`,
@@ -88,7 +125,8 @@ export async function generateDailyQueue(childId: string, date: string): Promise
     }
   }
 
-  return items;
+  // Visible adapting: reorder by the child's subject interest (devotional last).
+  return applySubjectOrderBias(items, adaptState?.subjectOrderBias ?? []);
 }
 
 async function selectCoreSkills(
@@ -268,8 +306,16 @@ async function selectApplySkills(
 export async function getOrCreateDailyQueue(childId: string, date: string) {
   // Check if queue already exists for this date
   let queue = await storage.getDailyQueue(childId, date);
-  
+
   if (!queue) {
+    // A fresh day's queue is a between-sessions moment, so lazily refresh the
+    // adaptation dials first. Never block the child on an error here.
+    try {
+      const { adaptationEngine } = await import("./adaptationEngine");
+      await adaptationEngine.recomputeAdaptation(childId);
+    } catch (err) {
+      console.error("[adaptation] lazy recompute on queue generation failed:", err);
+    }
     // Generate new queue
     const items = await generateDailyQueue(childId, date);
     queue = await storage.createDailyQueue({

@@ -131,6 +131,57 @@ export class AdaptiveEngine {
     const preferredModes = settings.preferredModes || ["hands_on"];
     return (preferredModes[0] as LearningMode) || "hands_on";
   }
+
+  // ---- Visible adapting (v1-plan.md) ----
+  // These shift framing / support / difficulty-step only. They never change the
+  // mastery gates (progressionEngine): a nudged-easier lesson still has to clear
+  // the same spacing/varied-context/days bars to promote a skill.
+
+  // Shift the settings-derived difficulty one step by the adaptation nudge.
+  private applyDifficultyNudge(difficulty: DifficultyLevel, nudge: number): DifficultyLevel {
+    const scale: DifficultyLevel[] = ["easy", "medium", "hard"];
+    let idx = scale.indexOf(difficulty);
+    if (idx < 0) idx = 1;
+    idx = Math.max(0, Math.min(scale.length - 1, idx + (nudge || 0)));
+    return scale[idx];
+  }
+
+  // Prefer the leaned modality when choosing the lesson mode. Audio lean maps to
+  // story/spoken framing (narration is always kept for pre-readers regardless).
+  private applyModalityToMode(mode: LearningMode, modality: string | null | undefined): LearningMode {
+    switch (modality) {
+      case "picture": return "visual";
+      case "story": return "story";
+      case "audio": return "story";
+      case "tap": return "hands_on";
+      default: return mode;
+    }
+  }
+
+  // supportLevel > 0 adds a warm-up review and a simpler worked example before the
+  // child practises. Lives in the TEACH phase (shown, not scored) so it genuinely
+  // helps without polluting the accuracy signals that drive adaptation.
+  private applySupportToTeach(teachPhase: TeachPhase, supportLevel: number, skillName: string): TeachPhase {
+    if (!supportLevel || supportLevel < 1) return teachPhase;
+    const skill = (skillName || "this skill").replace(/[_-]+/g, " ").trim() || "this skill";
+    const warmUp = `Warm-up: let's remember ${skill} together with an easy example first. `;
+    const existing = teachPhase.workedExample;
+    const simpler = existing && existing.steps && existing.steps.length > 0
+      ? existing
+      : {
+          problem: `Let's start with an easy ${skill} example.`,
+          steps: [
+            { stepNumber: 1, instruction: `We take it one small step at a time.` },
+            { stepNumber: 2, instruction: `Now you try the next one with me.` },
+          ],
+          answer: `You warmed up your brain, now you are ready!`,
+        };
+    return {
+      ...teachPhase,
+      conceptExplanation: warmUp + teachPhase.conceptExplanation,
+      workedExample: simpler,
+    };
+  }
   
   private getFaithContext(faithMode: string): string {
     switch (faithMode) {
@@ -165,8 +216,15 @@ export class AdaptiveEngine {
     const settings = child.settings;
     const today = new Date().toISOString().split('T')[0];
     
-    const difficulty = this.determineDifficulty(settings, subject);
-    const mode = (parentConfig.preferredMode as LearningMode) || this.determineMode(settings);
+    // Visible adapting also shapes parent-requested lessons, except an explicit
+    // parent mode choice always wins over the modality lean.
+    const adapt = await storage.getChildAdaptationState(childId);
+    const difficulty = this.applyDifficultyNudge(
+      this.determineDifficulty(settings, subject),
+      adapt?.difficultyNudge ?? 0,
+    );
+    const mode = (parentConfig.preferredMode as LearningMode)
+      || this.applyModalityToMode(this.determineMode(settings), adapt?.preferredModality);
     
     // Use parent notes to customize the objective
     let targetSkillName = parentConfig.skillTag || this.getDefaultSkillName(subject, child.grade);
@@ -186,7 +244,7 @@ export class AdaptiveEngine {
     });
     
     // Map the new schema to storage format
-    const teachPhase: TeachPhase = {
+    const teachPhase: TeachPhase = this.applySupportToTeach({
       conceptExplanation: lessonContent.teach.text,
       vocabulary: lessonContent.teach.vocabulary,
       workedExample: lessonContent.teach.workedExample || {
@@ -194,8 +252,8 @@ export class AdaptiveEngine {
         steps: [],
         answer: "",
       },
-    };
-    
+    }, adapt?.supportLevel ?? 0, targetSkillName);
+
     const steps = lessonContent.do.map(step => ({
       stepNumber: step.stepNumber,
       parentInstructions: step.parentInstructions,
@@ -203,7 +261,7 @@ export class AdaptiveEngine {
       materials: step.materials,
       duration: step.duration,
     }));
-    
+
     const assessment = {
       questions: lessonContent.check.questions,
     };
@@ -244,8 +302,14 @@ export class AdaptiveEngine {
     const today = new Date().toISOString().split('T')[0];
     
     const chosenSubject = subject || this.selectNextSubject(settings);
-    const difficulty = this.determineDifficulty(settings, chosenSubject);
-    const mode = this.determineMode(settings);
+    // Visible adapting: nudge difficulty, lean the mode toward the child's
+    // best modality, and (below) add warm-up support. Absent state == defaults.
+    const adapt = await storage.getChildAdaptationState(childId);
+    const difficulty = this.applyDifficultyNudge(
+      this.determineDifficulty(settings, chosenSubject),
+      adapt?.difficultyNudge ?? 0,
+    );
+    const mode = this.applyModalityToMode(this.determineMode(settings), adapt?.preferredModality);
     
     let template: LessonTemplate | undefined;
     let targetSkillName = "";
@@ -310,7 +374,7 @@ export class AdaptiveEngine {
     
     // Map the new schema to storage format
     // Convert teach -> teachPhase, do -> steps, check -> assessment for backward compatibility
-    const teachPhase: TeachPhase = {
+    const teachPhase: TeachPhase = this.applySupportToTeach({
       conceptExplanation: lessonContent.teach.text,
       vocabulary: lessonContent.teach.vocabulary,
       workedExample: lessonContent.teach.workedExample || {
@@ -318,8 +382,8 @@ export class AdaptiveEngine {
         steps: [],
         answer: "",
       },
-    };
-    
+    }, adapt?.supportLevel ?? 0, targetSkillName);
+
     const steps = lessonContent.do.map(step => ({
       stepNumber: step.stepNumber,
       parentInstructions: step.parentInstructions,

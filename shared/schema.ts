@@ -2211,3 +2211,82 @@ export const dailyQueues = pgTable("daily_queues", {
 
 export type DailyQueue = typeof dailyQueues.$inferSelect;
 export type InsertDailyQueue = typeof dailyQueues.$inferInsert;
+
+// ============================================
+// VISIBLE ADAPTING (v1-plan.md "What adapts means in v1")
+// ============================================
+// Additive only. Two tables:
+//   - child_adaptation_state: the small set of dials the adaptation engine
+//     turns (difficulty nudge, support level, preferred modality, subject
+//     order, day length, pinned). These change framing/order/pace/support
+//     only — never the mastery gates in progressionEngine.
+//   - path_changes: an append-only, parent-readable log of every change the
+//     engine makes, with the plain-words reason and the exact signals behind
+//     it, so every sentence on the parent card traces to real rows.
+// These are derived from data the app already records (lesson_attempts,
+// child_skill_progress, learning_signals, daily_queues, lesson_instances).
+
+// The five kinds of change the engine can make. Each kind maps to exactly one
+// state field, so "at most one change per kind per day" is also "at most one
+// change per field per day".
+export const PATH_CHANGE_KINDS = ["PACE", "ACCURACY", "MODALITY", "INTEREST", "SUPPORT"] as const;
+export type PathChangeKind = (typeof PATH_CHANGE_KINDS)[number];
+
+// What a change traces back to. source is the data table/feed it came from
+// (lesson_attempts, child_skill_progress, learning_signals, daily_queues,
+// lesson_instances); detail is the plain-words observation ("missed 4 of 6
+// first-try counting questions").
+export type PathChangeSignal = { source: string; detail: string };
+
+// The actual state delta a change applied. field is the state column it
+// touched; from/to are the values before/after. Undo restores `from`.
+export type PathChangeDelta = {
+  field: "difficultyNudge" | "supportLevel" | "preferredModality" | "subjectOrderBias" | "dayLength";
+  from: unknown;
+  to: unknown;
+};
+
+export const DAY_LENGTHS = ["short", "normal", "stretch"] as const;
+export type DayLength = (typeof DAY_LENGTHS)[number];
+
+export const PREFERRED_MODALITIES = ["tap", "picture", "audio", "story"] as const;
+export type PreferredModality = (typeof PREFERRED_MODALITIES)[number];
+
+// Current adaptation dials for a child. One row per child (unique childId).
+// Absent row == all defaults == "no adaptation applied yet".
+export const childAdaptationState = pgTable("child_adaptation_state", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }).unique(),
+  // -1 easier, 0 as-is, +1 harder. Applied on top of the existing
+  // settings-based difficulty; never bypasses mastery gates.
+  difficultyNudge: integer("difficulty_nudge").notNull().default(0),
+  // 0 none, 1 warm-up review question + simpler worked example, 2 extra scaffolding.
+  supportLevel: integer("support_level").notNull().default(0),
+  // Which way the child takes in / answers best. null until we have a lean.
+  preferredModality: text("preferred_modality"), // tap | picture | audio | story | null
+  // Subjects to surface earlier on Today, highest-interest first.
+  subjectOrderBias: json("subject_order_bias").$type<string[]>().notNull().default(sql`'[]'::json`),
+  dayLength: text("day_length").notNull().default("normal"), // short | normal | stretch
+  // Parent lock: when true, the engine makes no automatic changes.
+  pinned: boolean("pinned").notNull().default(false),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// Append-only log of every adaptation. The parent "How NeuLearn is adapting"
+// card reads these. `undone` flips to true when a parent reverts the change;
+// the row stays for the audit trail.
+export const pathChanges = pgTable("path_changes", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  kind: text("kind").notNull(), // PACE | ACCURACY | MODALITY | INTEREST | SUPPORT
+  summary: text("summary").notNull(), // plain parent words, no jargon
+  signals: json("signals").$type<PathChangeSignal[]>().notNull().default(sql`'[]'::json`),
+  change: json("change").$type<PathChangeDelta>().notNull(),
+  undone: boolean("undone").notNull().default(false),
+}, (table) => ({
+  childIdx: index("path_changes_child_idx").on(table.childId, table.createdAt),
+}));
+
+export type ChildAdaptationState = typeof childAdaptationState.$inferSelect;
+export type PathChange = typeof pathChanges.$inferSelect;

@@ -11,6 +11,8 @@ import {
   aiTeacherSessions, aiTeacherMessages,
   parentProfiles, communityGroups, groupMemberships, groupPosts, postReplies, helpfulVotes, parentConnections, parentMessages,
   dailyQueues,
+  learningSignals, childAdaptationState, pathChanges,
+  type LearningSignal, type ChildAdaptationState, type PathChange, type PathChangeSignal, type PathChangeDelta,
   type User, type Child, type ChildSettings, type Plan, type Task, type Quiz, type RewardState, type Devotional,
   type Skill, type ChildSkillProgress, type TaskSkill, type TaskOutcome,
   type LessonTemplate, type LessonInstance, type LessonAttempt, type ParentLesson,
@@ -4730,6 +4732,133 @@ export class DbStorage implements IStorage {
       .update(lessonAudioCache)
       .set({ lastPlayedAt: new Date() })
       .where(eq(lessonAudioCache.id, id));
+  }
+
+  // ============================================
+  // VISIBLE ADAPTING — signal reads + state/log CRUD
+  // ============================================
+
+  // Last-N-days reads used by the adaptation engine. These are plain,
+  // read-only windows over data the app already records.
+  async getLessonAttemptsForChildSince(childId: string, since: Date): Promise<LessonAttempt[]> {
+    return await db
+      .select()
+      .from(lessonAttempts)
+      .where(and(eq(lessonAttempts.childId, childId), gte(lessonAttempts.timestamp, since)))
+      .orderBy(asc(lessonAttempts.timestamp));
+  }
+
+  async getLearningSignalsForChildSince(childId: string, since: Date): Promise<LearningSignal[]> {
+    return await db
+      .select()
+      .from(learningSignals)
+      .where(and(eq(learningSignals.childId, childId), gte(learningSignals.createdAt, since)))
+      .orderBy(asc(learningSignals.createdAt));
+  }
+
+  async getLessonInstancesForChildSinceDate(childId: string, sinceDate: string): Promise<LessonInstance[]> {
+    return await db
+      .select()
+      .from(lessonInstances)
+      .where(and(eq(lessonInstances.childId, childId), gte(lessonInstances.date, sinceDate)))
+      .orderBy(asc(lessonInstances.createdAt));
+  }
+
+  async getDailyQueuesForChildSinceDate(childId: string, sinceDate: string): Promise<DailyQueue[]> {
+    return await db
+      .select()
+      .from(dailyQueues)
+      .where(and(eq(dailyQueues.childId, childId), gte(dailyQueues.date, sinceDate)))
+      .orderBy(asc(dailyQueues.date));
+  }
+
+  // One learning-signal insert (used by tests/fixtures and future writers).
+  async createLearningSignal(data: {
+    childId: string;
+    lessonInstanceId?: string;
+    skillId?: string;
+    signalType: string;
+    channel?: string;
+    data: LearningSignal["data"];
+    createdAt?: Date;
+  }): Promise<LearningSignal> {
+    const [row] = await db.insert(learningSignals).values({
+      childId: data.childId,
+      lessonInstanceId: data.lessonInstanceId,
+      skillId: data.skillId,
+      signalType: data.signalType,
+      channel: data.channel,
+      data: data.data,
+      ...(data.createdAt ? { createdAt: data.createdAt } : {}),
+    }).returning();
+    return row;
+  }
+
+  // child_adaptation_state (one row per child).
+  async getChildAdaptationState(childId: string): Promise<ChildAdaptationState | undefined> {
+    const [row] = await db
+      .select()
+      .from(childAdaptationState)
+      .where(eq(childAdaptationState.childId, childId));
+    return row;
+  }
+
+  async upsertChildAdaptationState(childId: string, data: {
+    difficultyNudge?: number;
+    supportLevel?: number;
+    preferredModality?: string | null;
+    subjectOrderBias?: string[];
+    dayLength?: string;
+    pinned?: boolean;
+  }): Promise<ChildAdaptationState> {
+    const existing = await this.getChildAdaptationState(childId);
+    if (existing) {
+      const [updated] = await db
+        .update(childAdaptationState)
+        .set({ ...data, updatedAt: new Date() })
+        .where(eq(childAdaptationState.childId, childId))
+        .returning();
+      return updated;
+    }
+    const [created] = await db
+      .insert(childAdaptationState)
+      .values({ childId, ...data })
+      .returning();
+    return created;
+  }
+
+  // path_changes (append-only log the parent card reads).
+  async getPathChanges(childId: string): Promise<PathChange[]> {
+    return await db
+      .select()
+      .from(pathChanges)
+      .where(eq(pathChanges.childId, childId))
+      .orderBy(desc(pathChanges.createdAt));
+  }
+
+  async getPathChangeById(id: string): Promise<PathChange | undefined> {
+    const [row] = await db.select().from(pathChanges).where(eq(pathChanges.id, id));
+    return row;
+  }
+
+  async createPathChange(data: {
+    childId: string;
+    kind: string;
+    summary: string;
+    signals: PathChangeSignal[];
+    change: PathChangeDelta;
+  }): Promise<PathChange> {
+    const [row] = await db.insert(pathChanges).values(data).returning();
+    return row;
+  }
+
+  async markPathChangeUndone(id: string): Promise<PathChange | undefined> {
+    const [row] = await db
+      .update(pathChanges)
+      .set({ undone: true })
+      .where(eq(pathChanges.id, id))
+      .returning();
+    return row;
   }
 }
 

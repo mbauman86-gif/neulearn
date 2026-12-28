@@ -1597,7 +1597,68 @@ CRITICAL REQUIREMENTS:
   
   // Import adaptive engine for lesson generation
   const { adaptiveEngine } = await import("./adaptiveEngine");
-  
+  // Visible adapting engine (v1-plan.md) — recomputes between sessions.
+  const { adaptationEngine } = await import("./adaptationEngine");
+
+  // ============================================
+  // VISIBLE ADAPTING — PARENT ROUTES (v1-plan.md)
+  // ============================================
+  // Shared parent-only + ownership guard for the adaptation endpoints.
+  async function requireOwnedChild(req: any, res: any): Promise<string | null> {
+    const parentId = req.session.userId;
+    if (!parentId || req.session.role !== "PARENT") {
+      res.status(403).json({ error: "Parent access only" });
+      return null;
+    }
+    const childId = req.params.childId;
+    const child = await storage.getChildById(childId);
+    if (!child || child.parentId !== parentId) {
+      res.status(403).json({ error: "Not your child" });
+      return null;
+    }
+    return childId;
+  }
+
+  // What is adapting for this child: plain-words lines, the raw change log, and
+  // the current dials. Reads only — never recomputes here.
+  app.get("/api/parent/children/:childId/adaptation", requireAuth, async (req: any, res) => {
+    try {
+      const childId = await requireOwnedChild(req, res);
+      if (!childId) return;
+      const view = await adaptationEngine.getAdaptationView(childId);
+      res.json(view);
+    } catch (error: any) {
+      console.error("Error loading adaptation view:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Undo one change's effect on the dials (and mark it undone in the log).
+  app.post("/api/parent/children/:childId/adaptation/:changeId/undo", requireAuth, async (req: any, res) => {
+    try {
+      const childId = await requireOwnedChild(req, res);
+      if (!childId) return;
+      const view = await adaptationEngine.undoChange(childId, req.params.changeId);
+      res.json(view);
+    } catch (error: any) {
+      console.error("Error undoing adaptation change:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
+  // Toggle the pin. Pinned == no automatic changes.
+  app.post("/api/parent/children/:childId/adaptation/pin", requireAuth, async (req: any, res) => {
+    try {
+      const childId = await requireOwnedChild(req, res);
+      if (!childId) return;
+      const view = await adaptationEngine.togglePin(childId);
+      res.json(view);
+    } catch (error: any) {
+      console.error("Error toggling adaptation pin:", error);
+      res.status(500).json({ error: error.message });
+    }
+  });
+
   // Create a new parent lesson request and immediately generate a lesson instance
   app.post("/api/parent/lessons", requireAuth, async (req: any, res) => {
     // Only parents can create lessons
@@ -2347,10 +2408,19 @@ Does the child's answer meet the criteria?`
       const accuracy = totalQuestions > 0 ? (correctAttempts / totalQuestions) * 100 : 100;
       
       const result = await adaptiveEngine.completeLesson(lessonId);
-      
+
       // Clear progress state on lesson completion
       await storage.clearLessonProgress(lessonId);
-      
+
+      // Visible adapting (v1-plan.md): a completed lesson is a between-sessions
+      // moment, so recompute the adaptation dials. Never block the child on an
+      // error here — wrap and swallow.
+      try {
+        await adaptationEngine.recomputeAdaptation(lesson.childId);
+      } catch (adaptErr) {
+        console.error("[adaptation] recompute on lesson completion failed:", adaptErr);
+      }
+
       // Check if this lesson is linked to a journey tile and complete it
       let journeyTileResult = null;
       try {

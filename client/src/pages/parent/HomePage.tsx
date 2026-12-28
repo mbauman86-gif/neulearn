@@ -12,6 +12,7 @@ import ProgressOverviewWidget from "@/components/ProgressOverviewWidget";
 import SkillMasteryWidget from "@/components/SkillMasteryWidget";
 import { BuddyApprovalSection } from "@/components/BuddyApprovalSection";
 import JourneyPreviewCard from "@/components/JourneyPreviewCard";
+import AdaptationCard from "@/components/AdaptationCard";
 import CurriculumProgressWidget from "@/components/CurriculumProgressWidget";
 import { useAuth } from "@/lib/useAuth";
 import type { Child, RewardState, ChildSettings, AvatarTraits } from "@shared/schema";
@@ -103,6 +104,17 @@ export default function HomePage() {
       )}
 
       <BuddyApprovalSection />
+
+      {children.length > 0 && (
+        <div className="mb-8" data-testid="adaptation-section">
+          <h2 className="text-2xl font-semibold mb-4">How NeuLearn is adapting</h2>
+          <div className="grid md:grid-cols-2 gap-6">
+            {children.map((child) => (
+              <AdaptationCard key={child.id} childId={child.id} childName={child.name} />
+            ))}
+          </div>
+        </div>
+      )}
 
       {children.length > 0 && (
         <div className="mb-8">
