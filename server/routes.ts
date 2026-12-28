@@ -1871,13 +1871,19 @@ CRITICAL REQUIREMENTS:
       } else if (req.session.childId && req.session.childId !== lesson.childId) {
         return res.status(403).json({ error: "Access denied" });
       }
-      
-      res.json(lesson);
+
+      // Expose the child's modality lean to the lesson player (visible adapting,
+      // v1-plan.md). The player uses these to turn on auto narration of options
+      // (audio lean), render picture-choice tiles (picture lean), and enlarge tap
+      // targets (tap lean). Narration itself is always on, never removed.
+      const { adaptationHints } = await import("./adaptationEngine");
+      const adaptState = await storage.getChildAdaptationState(lesson.childId);
+      res.json({ ...lesson, adaptation: adaptationHints(adaptState) });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
   });
-  
+
   // Start a lesson (change status to IN_PROGRESS)
   app.post("/api/adaptive/lessons/:lessonId/start", requireAuth, async (req: any, res) => {
     try {
@@ -3596,8 +3602,17 @@ Does the child's answer meet the criteria?`
 
       const { getOrCreateDailyQueue } = await import("./dailyQueueEngine");
       const queue = await getOrCreateDailyQueue(childId, date);
-      
-      res.json(queue);
+      // Keep today's queue in line with the adaptation dials (for example a stretch
+      // day recorded earlier today). Never block the child on an error here.
+      try {
+        const { reconcileTodayQueueWithAdaptation } = await import("./dailyQueueEngine");
+        await reconcileTodayQueueWithAdaptation(childId, date);
+      } catch (err) {
+        console.error("[adaptation] reconcile on queue read failed:", err);
+      }
+      const fresh = (await getOrCreateDailyQueue(childId, date)) ?? queue;
+
+      res.json(fresh);
     } catch (error: any) {
       console.error("Error fetching daily queue:", error);
       res.status(500).json({ error: error.message });

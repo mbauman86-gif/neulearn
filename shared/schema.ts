@@ -2171,8 +2171,11 @@ export type LearningSignalInput = z.infer<typeof learningSignalSchema>;
 // DAILY QUEUE (LEARNING OS) SYSTEM
 // ============================================
 
-// Queue item types for different learning activities
-export type QueueItemType = "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL";
+// Queue item types for different learning activities.
+// STRETCH is the extra, startable bonus activity a "stretch" day adds on top of
+// the normal day (visible adapting / dayLength). It always carries a skillId +
+// subject so it opens as a real lesson, same as a CORE_LEARNING item.
+export type QueueItemType = "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL" | "STRETCH";
 
 // Daily queue item structure
 export type DailyQueueItem = {

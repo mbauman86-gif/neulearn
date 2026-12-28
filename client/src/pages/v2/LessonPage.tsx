@@ -49,6 +49,15 @@ interface LessonInstance {
     tieIn?: string;
     optionalPrayer?: string;
   } | null;
+  // Visible adapting: modality hints the player uses to turn on auto narration of
+  // options (audio), picture-choice tiles (picture), and big tap targets (tap).
+  adaptation?: {
+    preferredModality: string | null;
+    autoNarrate: boolean;
+    autoReadOptions: boolean;
+    presentation: "picture" | null;
+    bigTargets: boolean;
+  } | null;
   status: string;
 }
 
@@ -263,6 +272,9 @@ export default function LessonPage() {
         question={activeQuestion}
         onSubmit={handleQuestionSubmit}
         disabled={attemptMutation.isPending}
+        presentation={lesson.adaptation?.presentation ?? null}
+        autoReadOptions={lesson.adaptation?.autoReadOptions ?? false}
+        bigTargets={lesson.adaptation?.bigTargets ?? false}
       />
     ) : undefined;
 

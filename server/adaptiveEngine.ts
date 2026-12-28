@@ -14,6 +14,7 @@ import {
   type LearningMode
 } from "@shared/schema";
 import { z } from "zod";
+import { fallbackCheckForDifficulty, pickBankTierForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
 
 // Using Replit's AI Integrations service for OpenAI-compatible API access
 const openai = new OpenAI({
@@ -138,12 +139,25 @@ export class AdaptiveEngine {
   // the same spacing/varied-context/days bars to promote a skill.
 
   // Shift the settings-derived difficulty one step by the adaptation nudge.
+  // Delegates to the shared implementation so the honesty guard resolves nudges
+  // identically.
   private applyDifficultyNudge(difficulty: DifficultyLevel, nudge: number): DifficultyLevel {
-    const scale: DifficultyLevel[] = ["easy", "medium", "hard"];
-    let idx = scale.indexOf(difficulty);
-    if (idx < 0) idx = 1;
-    idx = Math.max(0, Math.min(scale.length - 1, idx + (nudge || 0)));
-    return scale[idx];
+    return applyDifficultyNudge(difficulty, nudge);
+  }
+
+  // The base (settings-derived) and nudged difficulty for a child + subject. Public
+  // so the honesty guard can check whether the current difficultyNudge actually
+  // changes the difficulty level (a nudge that clamps at easy/hard changes nothing).
+  async previewDifficulty(
+    childId: string,
+    subject: string,
+  ): Promise<{ base: DifficultyLevel; nudged: DifficultyLevel }> {
+    const child = await storage.getChildById(childId);
+    const settings = child?.settings;
+    const base = settings ? this.determineDifficulty(settings, subject) : "medium";
+    const adapt = await storage.getChildAdaptationState(childId);
+    const nudged = applyDifficultyNudge(base, adapt?.difficultyNudge ?? 0);
+    return { base, nudged };
   }
 
   // Prefer the leaned modality when choosing the lesson mode. Audio lean maps to
@@ -398,13 +412,15 @@ export class AdaptiveEngine {
     // in formative; legacy templates may have none). AI-generated questions are only
     // a fallback when no bank exists, and even then, the prompt's HARD CONSTRAINTS
     // forbid context-dependent prompts ("the book", "the picture above", etc.).
-    const bankFormative = (template?.assessmentBank?.formative ?? []).filter(
-      (q): q is NonNullable<typeof q> => !!q,
-    );
+    // Pick the bank tier that matches this lesson's difficulty (formative/
+    // checkpoint/challenge) rather than always using formative, so difficultyUsed
+    // actually changes the questions when a bank exists. No bank -> AI questions
+    // (which already receive the difficulty context in the prompt).
+    const bankTier = pickBankTierForDifficulty(template?.assessmentBank, difficulty);
     const assessment = {
       questions:
-        bankFormative.length > 0
-          ? bankFormative.map((q, i) => ({
+        bankTier && bankTier.length > 0
+          ? bankTier.map((q, i) => ({
               questionId: q.questionId ?? `bank-${i}`,
               prompt: q.prompt,
               type: q.type,
@@ -967,16 +983,15 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
     const fallbackTeach = this.getFallbackTeach(params.subject, params.targetSkillName, params.difficulty);
     const fallbackPractice = this.getFallbackPracticePhase(params.subject, params.targetSkillName, params.difficulty);
 
-    // ASSESSMENT SOURCING: prefer the template's hand-vetted formative bank items
-    // (tappable, self-contained) when present; otherwise fall back to the built-in
-    // deterministic check. Keeps the fallback lesson free of typing for K-2.
-    const bankFormative = (template?.assessmentBank?.formative ?? []).filter(
-      (q): q is NonNullable<typeof q> => !!q,
-    );
+    // ASSESSMENT SOURCING: prefer the template's hand-vetted bank, choosing the
+    // tier that matches difficulty (formative/checkpoint/challenge); otherwise fall
+    // back to the built-in deterministic check, which ALSO varies by difficulty.
+    // Keeps the fallback lesson free of typing for K-2.
+    const bankTier = pickBankTierForDifficulty(template?.assessmentBank, params.difficulty);
     const fallbackCheck: AILessonResponse["check"] =
-      bankFormative.length > 0
+      bankTier && bankTier.length > 0
         ? {
-            questions: bankFormative.slice(0, 3).map((q, i) => ({
+            questions: bankTier.slice(0, 3).map((q, i) => ({
               questionId: q.questionId ?? `bank-${i}`,
               prompt: q.prompt,
               type: q.type as AILessonResponse["check"]["questions"][number]["type"],
@@ -985,7 +1000,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
               hint: q.hint,
             })),
           }
-        : this.getFallbackCheck(params.subject, params.targetSkillName);
+        : fallbackCheckForDifficulty(params.subject, params.targetSkillName, params.difficulty);
 
     // Faith body policy by mode:
     // - VALUES_ONLY: lesson body stays free of explicit scripture/prayer (handled in
@@ -1221,67 +1236,6 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
           ],
           answer: "Being kind makes everyone feel wonderful, including you!",
         },
-      };
-    }
-  }
-  
-  private getFallbackCheck(subject: string, skillName: string): AILessonResponse["check"] {
-    if (subject === "MATH") {
-      return {
-        questions: [
-          {
-            questionId: "q1",
-            prompt: "What is 1 + 1?",
-            type: "choice",
-            options: ["1", "2", "3", "4"],
-            correctAnswer: "2",
-          },
-          {
-            questionId: "q2",
-            prompt: "What is 2 + 1?",
-            type: "number",
-            correctAnswer: 3,
-          },
-        ],
-      };
-    } else if (subject === "READING") {
-      return {
-        questions: [
-          {
-            questionId: "q1",
-            prompt: "What sound does the letter 'C' make at the start of 'cat'?",
-            type: "choice",
-            options: ["kuh", "sss", "mmm", "tuh"],
-            correctAnswer: "kuh",
-          },
-          {
-            // Kept as a tappable choice (not free text) so pre-readers never face a
-            // keyboard. The child taps and hears each option read aloud.
-            questionId: "q2",
-            prompt: "Which word starts with the letter C?",
-            type: "choice",
-            options: ["cat", "dog", "sun"],
-            correctAnswer: "cat",
-          },
-        ],
-      };
-    } else {
-      return {
-        questions: [
-          {
-            questionId: "q1",
-            prompt: "What should you do when someone drops their crayons?",
-            type: "choice",
-            options: ["Walk away", "Help pick them up", "Take them"],
-            correctAnswer: "Help pick them up",
-          },
-          {
-            questionId: "q2",
-            prompt: "Did you have fun learning about kindness today?",
-            type: "yes_no",
-            correctAnswer: "yes",
-          },
-        ],
       };
     }
   }

@@ -1,4 +1,7 @@
 import { storage } from "./storage";
+import { generateDailyQueue, reconcileTodayQueueWithAdaptation } from "./dailyQueueEngine";
+import { adaptiveEngine } from "./adaptiveEngine";
+import { fallbackCheckForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
 import type {
   ChildAdaptationState,
   PathChange,
@@ -63,6 +66,41 @@ export type AdaptationView = {
   changes: PathChange[];
   state: AdaptationStateShape;
 };
+
+// Client-facing modality hints the lesson player reads to turn on the right
+// behaviour. Narration is ALWAYS on (autoNarrate true) so a pre-reader is never
+// left with silent text; the leans add to it, never remove it.
+//   - audio lean  -> autoReadOptions (each option is read aloud in sequence)
+//   - picture lean -> presentation "picture" (options render as picture tiles)
+//   - tap lean    -> bigTargets (larger tap targets / number tiles)
+//   - story lean  -> handled in the lesson mode, no client hint needed
+export type AdaptationHints = {
+  preferredModality: string | null;
+  autoNarrate: boolean;
+  autoReadOptions: boolean;
+  presentation: "picture" | null;
+  bigTargets: boolean;
+};
+
+export function adaptationHints(
+  state: { preferredModality?: string | null } | null | undefined,
+): AdaptationHints {
+  const m = state?.preferredModality ?? null;
+  return {
+    preferredModality: m,
+    autoNarrate: true,
+    autoReadOptions: m === "audio",
+    presentation: m === "picture" ? "picture" : null,
+    bigTargets: m === "tap",
+  };
+}
+
+// Modalities the lesson/queue actually acts on (so a MODALITY change is observable).
+const OBSERVABLE_MODALITIES = new Set(["audio", "picture", "tap", "story"]);
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b);
+}
 
 // Map a raw subject code to a plain word a parent reads.
 function humanizeSubject(subject: string): string {
@@ -186,7 +224,11 @@ export function deriveSignals(args: {
   const activeDays = dayset.size;
 
   // Modality: narration replays (fluency channel) and hint/voice behaviour.
-  const narrationReplays = signals.filter((s) => s.signalType === "NARRATION_REQUEST").length;
+  // Only count times the child tapped to hear something again. Auto narration
+  // plays on its own and is not a replay, so it must not be reported as one.
+  const narrationReplays = signals.filter(
+    (s) => s.signalType === "NARRATION_REQUEST" && (s.data as any)?.mode === "replay",
+  ).length;
 
   // Interest: first non-devotional card picked each day, and skips.
   const firstPickCounts: Record<string, number> = {};
@@ -517,9 +559,21 @@ export class AdaptationEngine {
 
     if (decisions.length === 0) return;
 
+    // Honesty guard at record time: never log a change whose effect cannot be
+    // applied in what the child gets (for example a stretch that adds no item, or a
+    // difficulty nudge that clamps at easy/hard and changes no question). If it is
+    // not observable, we neither record it nor move the dial.
+    const observableDecisions: Decision[] = [];
+    for (const dec of decisions) {
+      if (await this.effectObservable(childId, dec.field, dec.to)) {
+        observableDecisions.push(dec);
+      }
+    }
+    if (observableDecisions.length === 0) return;
+
     // Apply each decision: write the log row and update the dial.
     const stateUpdate: Record<string, unknown> = {};
-    for (const dec of decisions) {
+    for (const dec of observableDecisions) {
       await storage.createPathChange({
         childId,
         kind: dec.kind,
@@ -530,20 +584,128 @@ export class AdaptationEngine {
       stateUpdate[dec.field] = dec.to;
     }
     await storage.upsertChildAdaptationState(childId, stateUpdate);
+    // Make today's queue match the new dials, so a day length or order change the
+    // parent card reports is already true on the child's Today.
+    if ("dayLength" in stateUpdate || "subjectOrderBias" in stateUpdate) {
+      try {
+        await reconcileTodayQueueWithAdaptation(childId, toDateStr(new Date()));
+      } catch (err) {
+        console.error("[adaptation] reconcile of today's queue failed:", err);
+      }
+    }
   }
 
-  // Assemble the parent-facing view: plain lines + the raw log + current dials.
+  // HONESTY GUARD (round2-acceptance A2): a change's effect must be observable in
+  // what the child actually gets, for the given value of the state field:
+  //   - dayLength: the simulated queue at that day length really has a different
+  //     item count from a normal day (stretch adds items, short removes them).
+  //   - supportLevel: >= 1 means the lesson builder prepends a warm-up review and a
+  //     simpler worked example (applySupportToTeach always changes the teach phase).
+  //   - preferredModality: one of the modalities the lesson/queue actually acts on.
+  //   - difficultyNudge: the nudge resolves to a different difficulty LEVEL than the
+  //     base for some enabled subject, and that level yields different questions (a
+  //     nudge clamped at easy/hard changes nothing, so it is not observable).
+  //   - subjectOrderBias: a non-empty order actually reorders Today.
+  // Used both to hide parent-card lines whose effect is not applied and to refuse
+  // to record a change whose effect cannot be applied in the first place.
+  private async effectObservable(
+    childId: string,
+    field: PathChangeDelta["field"],
+    value: unknown,
+  ): Promise<boolean> {
+    switch (field) {
+      case "dayLength": {
+        if (value === "normal" || typeof value !== "string") return false;
+        const today = toDateStr(new Date());
+        const [toQueue, normalQueue] = await Promise.all([
+          generateDailyQueue(childId, today, { dayLengthOverride: value }),
+          generateDailyQueue(childId, today, { dayLengthOverride: "normal" }),
+        ]);
+        return toQueue.length !== normalQueue.length;
+      }
+      case "supportLevel":
+        return typeof value === "number" && value >= 1;
+      case "preferredModality":
+        return typeof value === "string" && OBSERVABLE_MODALITIES.has(value);
+      case "subjectOrderBias":
+        return Array.isArray(value) && value.length > 0;
+      case "difficultyNudge": {
+        if (typeof value !== "number" || value === 0) return false;
+        const child = await storage.getChildById(childId);
+        const subjects = child?.settings?.subjectsEnabled ?? ["READING", "MATH", "CHARACTER"];
+        for (const subject of subjects) {
+          const { base } = await adaptiveEngine.previewDifficulty(childId, subject);
+          const nudged = applyDifficultyNudge(base, value);
+          if (nudged === base) continue; // clamped: no level change for this subject
+          const a = fallbackCheckForDifficulty(subject, "skill", base);
+          const b = fallbackCheckForDifficulty(subject, "skill", nudged);
+          if (JSON.stringify(a) !== JSON.stringify(b)) return true;
+        }
+        return false;
+      }
+      default:
+        return false;
+    }
+  }
+
+  // A recorded change is observable iff (1) its `to` value is still the applied
+  // state (not undone or superseded by a later change) AND (2) that value has a
+  // real, visible effect on what the child gets.
+  async isChangeObservable(childId: string, change: PathChangeDelta): Promise<boolean> {
+    const state = await this.loadState(childId);
+    const current = (state as Record<string, unknown>)[change.field];
+    if (!sameValue(current, change.to)) return false;
+    if (!(await this.effectObservable(childId, change.field, change.to))) return false;
+    if (change.field === "dayLength") {
+      // Today's queue is what the child sees now, so the claim must hold there too.
+      const today = toDateStr(new Date());
+      const stored = await storage.getDailyQueue(childId, today);
+      if (stored) {
+        const items = ((stored.items ?? []) as Array<{ type: string; status: string; heldByShort?: boolean }>);
+        const shown = items.filter((it) => it.status !== "SKIPPED" || !it.heldByShort);
+        if (change.to === "stretch" && !shown.some((it) => it.type === "STRETCH")) return false;
+        if (change.to === "short") {
+          const heldCount = items.filter((it) => it.heldByShort).length;
+          const shortQueue = await generateDailyQueue(childId, today, { dayLengthOverride: "short" });
+          const normalQueue = await generateDailyQueue(childId, today, { dayLengthOverride: "normal" });
+          // Either items were set aside today, or today's queue is already short sized.
+          const shownLearning = shown.filter((it) => it.type !== "DEVOTIONAL").length;
+          if (heldCount === 0 && !(normalQueue.length > shortQueue.length && shownLearning <= shortQueue.filter((it) => it.type !== "DEVOTIONAL").length)) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  // Assemble the parent-facing view: plain lines + the log + current dials. Only
+  // lines whose change is currently applied AND observable are shown, so the card
+  // never claims something the child isn't actually getting.
   async getAdaptationView(childId: string): Promise<AdaptationView> {
+    // Bring today's queue in line first, so the day length lines below are judged
+    // against what the child actually sees on Today.
+    try {
+      await reconcileTodayQueueWithAdaptation(childId, toDateStr(new Date()));
+    } catch (err) {
+      console.error("[adaptation] reconcile before parent view failed:", err);
+    }
     const child = await storage.getChildById(childId);
     const name = child?.name ?? "your child";
     const state = await this.loadState(childId);
-    const changes = await storage.getPathChanges(childId);
-    const active = changes.filter((c) => !c.undone);
+    const allChanges = await storage.getPathChanges(childId);
+
+    const shown: PathChange[] = [];
+    for (const c of allChanges) {
+      if (c.undone) continue;
+      if (await this.isChangeObservable(childId, c.change)) shown.push(c);
+    }
+
     const summaryLines =
-      active.length > 0
-        ? active.map((c) => c.summary)
+      shown.length > 0
+        ? shown.map((c) => c.summary)
         : [`No change yet, still learning how ${name} learns.`];
-    return { summaryLines, changes, state };
+    // `changes` reflects exactly the shown lines so the card's Undo acts on a line
+    // the parent can actually see.
+    return { summaryLines, changes: shown, state };
   }
 
   // Revert a single change's effect on state and mark it undone.
@@ -553,6 +715,14 @@ export class AdaptationEngine {
       const field = change.change.field;
       await storage.upsertChildAdaptationState(childId, { [field]: change.change.from } as any);
       await storage.markPathChangeUndone(changeId);
+      // after undo: put today's queue back in line with the reverted dial.
+      if (field === "dayLength" || field === "subjectOrderBias") {
+        try {
+          await reconcileTodayQueueWithAdaptation(childId, toDateStr(new Date()));
+        } catch (err) {
+          console.error("[adaptation] reconcile of today's queue after undo failed:", err);
+        }
+      }
     }
     return this.getAdaptationView(childId);
   }

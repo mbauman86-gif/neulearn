@@ -29,7 +29,7 @@ interface DailyQueueItem {
   // `section` — this previously read the wrong key, so every real (non-demo)
   // queue item resolved an undefined section/icon. Found while wiring Slice 1's
   // narrated Today screen to real data; fixed here rather than left for later.
-  type: "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL";
+  type: "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL" | "STRETCH";
   status: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
   skillName?: string;
   description?: string;
@@ -52,6 +52,7 @@ const SECTION_MAP: Record<DailyQueueItem["type"], QueueSection> = {
   SPIRAL_REVIEW: "review",
   APPLY: "apply",
   DEVOTIONAL: "devotional",
+  STRETCH: "stretch",
 };
 
 export default function TodayPage() {
@@ -271,6 +272,8 @@ function subtitleForSection(section: QueueSection, skillName?: string): string {
       return "Try this in real life";
     case "devotional":
       return "A short scripture and a quiet question";
+    case "stretch":
+      return "A bonus challenge, only if you want more";
   }
 }
 

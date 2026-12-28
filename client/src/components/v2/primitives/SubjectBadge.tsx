@@ -16,6 +16,8 @@ const SECTION_TO_BADGE: Readonly<Record<QueueSection, BadgeKind>> = {
   review: "READING",
   apply: "SCIENCE",
   devotional: "DEVOTIONAL",
+  // Stretch items always carry a real subject, so this is only the fallback.
+  stretch: "SCIENCE",
 };
 
 function badgeKindFor(subject: string | undefined, section: QueueSection): BadgeKind {

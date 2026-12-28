@@ -19,6 +19,7 @@ import {
   Brush,
   Plus,
   Compass,
+  Rocket,
   type LucideIcon,
 } from "lucide-react";
 import { CurrencyStrip } from "../primitives/CurrencyStrip";
@@ -84,6 +85,7 @@ export const DEFAULT_QUEUE_ICONS: Readonly<Record<QueueSection, LucideIcon>> = {
   review: Hash,
   apply: TreeDeciduous,
   devotional: Sparkles,
+  stretch: Rocket,
 };
 
 export function TodayCub({
@@ -165,7 +167,7 @@ export function TodayCub({
                 isOpening={item.id === openingItemId}
                 onClick={() => onQueueItemClick(item.id)}
                 onSaveForLater={() => onSaveForLater(item.id)}
-                onPlayAudio={() => speak(`${item.title}. ${item.subtitle}`)}
+                onPlayAudio={() => speak(`${item.title}. ${item.subtitle}`, "replay")}
               />
             ))}
           </section>

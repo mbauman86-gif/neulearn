@@ -19,7 +19,7 @@ import { useAuth } from "./useAuth";
 
 interface NarrationContextType {
   /** Speak text aloud and (if a child is signed in) log a fluency signal. */
-  readonly speak: (text: string) => void;
+  readonly speak: (text: string, mode?: "auto" | "replay") => void;
   readonly stop: () => void;
 }
 
@@ -53,11 +53,11 @@ export function NarrationProvider({ children }: { children: ReactNode }) {
   childIdRef.current = child?.id;
 
   const speak = useCallback(
-    (text: string) => {
+    (text: string, mode: "auto" | "replay" = "auto") => {
       play(text);
       if (childIdRef.current) {
         recordChildSignal(childIdRef.current, "NARRATION_REQUEST", "fluency", {
-          mode: "auto",
+          mode,
           textLength: text.trim().length,
         });
       }

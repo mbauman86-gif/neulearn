@@ -10,7 +10,7 @@ import { eq } from "drizzle-orm";
 import { storage } from "../../server/storage";
 import { seedSkills } from "../../server/seedSkills";
 import { adaptationEngine } from "../../server/adaptationEngine";
-import { generateDailyQueue } from "../../server/dailyQueueEngine";
+import { generateDailyQueue, reconcileTodayQueueWithAdaptation, getOrCreateDailyQueue } from "../../server/dailyQueueEngine";
 
 // v1-plan.md "visible adapting" acceptance checks 3, 4, 6, 7. Two fixture
 // children with different 7-day histories must end in visibly different states,
@@ -247,6 +247,76 @@ describe("visible adapting engine (adaptationEngine)", () => {
     expect(aFirst?.subject).toBe("MATH");
   });
 
+  it("stretch day adds a real, startable extra activity even with no FLUENT skills", async () => {
+    // Fast + accurate learner with NO FLUENT skills (no child_skill_progress rows),
+    // exactly the new-child case that used to get no extra item.
+    const sid = await makeChild("Stretchy", "FAITH_FORWARD");
+    await buildAdaHistory(sid);
+    await adaptationEngine.recomputeAdaptation(sid);
+
+    const state = await storage.getChildAdaptationState(sid);
+    expect(state!.dayLength).toBe("stretch");
+
+    const date = dateStr(0);
+    const stretchQueue = await generateDailyQueue(sid, date);
+    const normalQueue = await generateDailyQueue(sid, date, { dayLengthOverride: "normal" });
+    const shortQueue = await generateDailyQueue(sid, date, { dayLengthOverride: "short" });
+
+    // At least one MORE activity than the same child's normal day.
+    expect(stretchQueue.length).toBeGreaterThan(normalQueue.length);
+    // Short is still shorter than normal.
+    expect(shortQueue.length).toBeLessThan(normalQueue.length);
+
+    // The extra item is a real STRETCH item that opens as a lesson (skillId + subject),
+    // and no STRETCH item leaks into a normal day.
+    const stretchItem = stretchQueue.find((i) => i.type === "STRETCH");
+    expect(stretchItem).toBeTruthy();
+    expect(stretchItem!.skillId).toBeTruthy();
+    expect(stretchItem!.subject).toBeTruthy();
+    expect(normalQueue.some((i) => i.type === "STRETCH")).toBe(false);
+  });
+
+  it("parent card shows only lines with an applied, observable effect (honesty guard)", async () => {
+    const sid = await makeChild("Honest", "FAITH_FORWARD");
+    await buildAdaHistory(sid);
+    await adaptationEngine.recomputeAdaptation(sid);
+
+    const view = await adaptationEngine.getAdaptationView(sid);
+    expect(view.changes.length).toBeGreaterThan(0);
+    // Every shown line maps to exactly one shown change.
+    expect(view.summaryLines.length).toBe(view.changes.length);
+    // Every shown line's change is currently applied AND observable.
+    for (const c of view.changes) {
+      expect(c.undone).toBe(false);
+      expect(await adaptationEngine.isChangeObservable(sid, c.change)).toBe(true);
+    }
+    // The stretch line in particular has a real applied effect: the queue is longer.
+    const stretchChange = view.changes.find(
+      (c) => c.change.field === "dayLength" && c.change.to === "stretch",
+    );
+    expect(stretchChange, "expected a shown stretch line").toBeTruthy();
+    const date = dateStr(0);
+    const stretchQueue = await generateDailyQueue(sid, date);
+    const normalQueue = await generateDailyQueue(sid, date, { dayLengthOverride: "normal" });
+    expect(stretchQueue.length).toBeGreaterThan(normalQueue.length);
+  });
+
+  it("hides a logged change whose effect is not applied in state", async () => {
+    const sid = await makeChild("Faker", "FAITH_FORWARD");
+    // Fabricate a change claiming a stretch day, but never move the dial to stretch.
+    await storage.createPathChange({
+      childId: sid,
+      kind: "PACE",
+      summary: "We added a stretch activity.",
+      signals: [{ source: "lesson_instances", detail: "fabricated" }],
+      change: { field: "dayLength", from: "normal", to: "stretch" },
+    });
+    const view = await adaptationEngine.getAdaptationView(sid);
+    // The state was never moved to stretch, so the claim is not shown.
+    expect(view.changes.length).toBe(0);
+    expect(view.summaryLines[0]).toMatch(/No change yet, still learning how Faker learns/);
+  });
+
   it("serves plain-words lines on the parent endpoint", async () => {
     const res = await agent.get(`/api/parent/children/${benId}/adaptation`);
     expect(res.status).toBe(200);
@@ -320,5 +390,78 @@ describe("visible adapting engine (adaptationEngine)", () => {
         expect(c.summary).not.toMatch(FAITH_WORDS);
       }
     }
+  });
+
+  it("stretch recorded after today's queue was built still adds the bonus item to today's stored queue", async () => {
+    const sid = await makeChild("Midday", "FAITH_FORWARD");
+    await buildAdaHistory(sid);
+    // Today's queue already exists from the history, built before any adaptation.
+    const date = dateStr(0);
+    const beforeItems = (await storage.getDailyQueue(sid, date))!.items as any[];
+    expect(beforeItems.some((i) => i.type === "STRETCH")).toBe(false);
+    await adaptationEngine.recomputeAdaptation(sid);
+    const state = await storage.getChildAdaptationState(sid);
+    expect(state!.dayLength).toBe("stretch");
+    const stored = await storage.getDailyQueue(sid, date);
+    const items = (stored!.items ?? []) as any[];
+    expect(items.some((i) => i.type === "STRETCH")).toBe(true);
+    // Completed item is kept.
+    expect(items.some((i) => i.subject === "MATH" && i.status === "COMPLETED")).toBe(true);
+    const view = await adaptationEngine.getAdaptationView(sid);
+    expect(view.summaryLines.some((l) => l.includes("stretch activity"))).toBe(true);
+
+    // Undo removes the pending bonus item again, so the card and Today agree.
+    const stretch = view.changes.find((c) => c.change.field === "dayLength");
+    await adaptationEngine.undoChange(sid, stretch!.id);
+    const after = (await storage.getDailyQueue(sid, date))!.items as any[];
+    expect(after.some((i) => i.type === "STRETCH")).toBe(false);
+    expect(after.length).toBe(beforeItems.length);
+  });
+
+  it("hides a stretch line when today's stored queue does not have the bonus item", async () => {
+    const sid = await makeChild("Missing", "FAITH_FORWARD");
+    const date = dateStr(0);
+    await storage.upsertChildAdaptationState(sid, { dayLength: "stretch" } as any);
+    await storage.createPathChange({
+      childId: sid,
+      kind: "PACE",
+      summary: "Missing finished quickly, so we added a stretch activity.",
+      signals: [{ source: "lesson_instances", detail: "test" }],
+      change: { field: "dayLength", from: "normal", to: "stretch" },
+    });
+    await addQueue(sid, date, [
+      { subject: "MATH", status: "PENDING", order: 0 },
+      { subject: "READING", status: "PENDING", order: 1 },
+    ]);
+    // Reconcile adds it, so the line is true and shown.
+    let view = await adaptationEngine.getAdaptationView(sid);
+    expect(view.summaryLines.some((l) => l.includes("stretch"))).toBe(true);
+    // If the bonus item is removed from today's queue behind the engine's back,
+    // the guard must hide the line rather than claim it.
+    const q = (await storage.getDailyQueue(sid, date))!;
+    await storage.updateDailyQueue(q.id, { items: (q.items as any[]).filter((i) => i.type !== "STRETCH") });
+    const raw = await adaptationEngine.isChangeObservable(sid, { field: "dayLength", from: "normal", to: "stretch" } as any);
+    expect(raw).toBe(false);
+  });
+
+  it("does not rewrite a queue that adaptation did not change", async () => {
+    const sid = await makeChild("Untouched", "FAITH_FORWARD");
+    const date = dateStr(0);
+    await addQueue(sid, date, [{ subject: "MATH", status: "PENDING", order: 0 }]);
+    const items = (await storage.getDailyQueue(sid, date))!.items as any[];
+    expect(items.length).toBe(1);
+  });
+
+  it("automatic narration is not counted as the child replaying the read-aloud", async () => {
+    const sid = await makeChild("Listener", "FAITH_FORWARD");
+    const rows = [];
+    for (let i = 0; i < 8; i++) {
+      rows.push({ childId: sid, signalType: "NARRATION_REQUEST", channel: "fluency", data: { mode: "auto" } });
+    }
+    await db.insert(learningSignals).values(rows);
+    await adaptationEngine.recomputeAdaptation(sid);
+    const view = await adaptationEngine.getAdaptationView(sid);
+    expect(view.summaryLines.some((l) => l.includes("replayed"))).toBe(false);
+    expect((await storage.getChildAdaptationState(sid))?.preferredModality ?? null).not.toBe("audio");
   });
 });

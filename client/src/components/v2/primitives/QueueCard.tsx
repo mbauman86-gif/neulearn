@@ -11,13 +11,14 @@
 import { Volume2, Clock, MoveRight, Loader2, type LucideIcon } from "lucide-react";
 import { SubjectBadge } from "./SubjectBadge";
 
-export type QueueSection = "core" | "review" | "apply" | "devotional";
+export type QueueSection = "core" | "review" | "apply" | "devotional" | "stretch";
 
 const SECTION_STRIPS: Readonly<Record<QueueSection, string>> = {
   core: "bg-nl-amber-500",
   review: "bg-nl-moss-500",
   apply: "bg-nl-slate-500",
   devotional: "bg-nl-faith",
+  stretch: "bg-nl-amber-500",
 };
 
 const SECTION_TINTS: Readonly<Record<QueueSection, string>> = {
@@ -25,6 +26,7 @@ const SECTION_TINTS: Readonly<Record<QueueSection, string>> = {
   review: "bg-nl-moss-500/10 text-nl-moss-500",
   apply: "bg-nl-slate-500/10 text-nl-slate-500",
   devotional: "bg-nl-faith/10 text-nl-faith",
+  stretch: "bg-nl-amber-500/10 text-nl-amber-500",
 };
 
 const SECTION_LABELS: Readonly<Record<QueueSection, string>> = {
@@ -32,6 +34,7 @@ const SECTION_LABELS: Readonly<Record<QueueSection, string>> = {
   review: "Spiral Review",
   apply: "Apply",
   devotional: "Today's Wonder",
+  stretch: "Stretch",
 };
 
 export interface QueueCardProps {

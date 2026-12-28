@@ -48,7 +48,11 @@ function applySubjectOrderBias(items: DailyQueueItem[], bias: string[]): DailyQu
   return final.map((it, i) => ({ ...it, order: i }));
 }
 
-export async function generateDailyQueue(childId: string, date: string): Promise<DailyQueueItem[]> {
+export async function generateDailyQueue(
+  childId: string,
+  date: string,
+  options?: { dayLengthOverride?: string },
+): Promise<DailyQueueItem[]> {
   const child = await storage.getChildById(childId);
   if (!child) throw new Error("Child not found");
 
@@ -56,8 +60,12 @@ export async function generateDailyQueue(childId: string, date: string): Promise
   const enabledSubjects = settings?.subjectsEnabled || ["READING", "MATH", "CHARACTER"];
 
   // Visible adapting dials (absent row == defaults == no adaptation applied).
+  // dayLengthOverride lets the honesty guard simulate "what would this child's
+  // queue look like at day length X" without mutating state, so it can prove a
+  // dayLength change actually changes the item count before showing the line.
   const adaptState = await storage.getChildAdaptationState(childId);
-  const counts = countsForDayLength(adaptState?.dayLength);
+  const dayLength = options?.dayLengthOverride ?? adaptState?.dayLength ?? "normal";
+  const counts = countsForDayLength(dayLength);
 
   const items: DailyQueueItem[] = [];
   let orderIndex = 0;
@@ -78,8 +86,16 @@ export async function generateDailyQueue(childId: string, date: string): Promise
     });
   }
 
-  // 2. SPIRAL REVIEW - Previously learned skills that need reinforcement
-  const reviewItems = await selectReviewSkills(childId, enabledSubjects, counts.review);
+  // 2. SPIRAL REVIEW - Previously learned skills that need reinforcement.
+  // Audio-leaning children get listen-style review preferred (reading / sound
+  // skills bubble to the front of the review picks) so a "lean audio" change is
+  // observable on Today, not just inside the lesson.
+  const reviewItems = await selectReviewSkills(
+    childId,
+    enabledSubjects,
+    counts.review,
+    adaptState?.preferredModality ?? null,
+  );
   for (const skill of reviewItems) {
     items.push({
       id: `review-${skill.id}-${Date.now()}-${orderIndex}`,
@@ -108,6 +124,35 @@ export async function generateDailyQueue(childId: string, date: string): Promise
       status: "PENDING",
       order: orderIndex++,
     });
+  }
+
+  // 3b. STRETCH - the extra activity a "stretch" day must always add.
+  // countsForDayLength("stretch") raises the apply count, but Apply only picks
+  // FLUENT skills, so a child with none (every new child) would get no extra item
+  // and the "we added a stretch activity" line would be a lie. Guarantee it here:
+  // a stretch day appends one real, startable bonus activity built from a skill the
+  // child has already practiced, or the next ready skill, so stretch is always at
+  // least one item longer than the same child's normal day. (A normal/short day
+  // never has a STRETCH item, and stretch's core/review/apply counts are each >=
+  // normal's, so stretch.length >= normal.length + 1.)
+  if (dayLength === "stretch") {
+    const alreadyQueued = new Set(
+      items.map((it) => it.skillId).filter((id): id is string => !!id),
+    );
+    const stretchSkill = await selectStretchSkill(childId, child.grade, enabledSubjects, alreadyQueued);
+    if (stretchSkill) {
+      items.push({
+        id: `stretch-${stretchSkill.id}-${Date.now()}-${orderIndex}`,
+        type: "STRETCH",
+        skillId: stretchSkill.id,
+        skillName: stretchSkill.name,
+        subject: stretchSkill.subject,
+        description: `Stretch challenge: ${stretchSkill.name}`,
+        estimatedMinutes: 8,
+        status: "PENDING",
+        order: orderIndex++,
+      });
+    }
   }
 
   // 4. DEVOTIONAL - Add a devotional if enabled
@@ -241,10 +286,16 @@ async function selectCoreSkills(
   return selected;
 }
 
+// A reading / sound skill is a "listen-style" review item for the audio lean.
+function isListenStyleSubject(subject: string): boolean {
+  return subject === "READING";
+}
+
 async function selectReviewSkills(
   childId: string,
   subjects: string[],
-  count: number
+  count: number,
+  preferredModality?: string | null,
 ): Promise<Skill[]> {
   const allSkills = await storage.getAllSkills();
   const progress = await storage.getChildSkillProgress(childId);
@@ -255,7 +306,7 @@ async function selectReviewSkills(
   for (const p of progress) {
     // Only review skills that have been learned (PROFICIENT or higher)
     if (p.masteryLevel !== "PROFICIENT" && p.masteryLevel !== "FLUENT") continue;
-    
+
     const skill = allSkills.find(s => s.id === p.skillId);
     if (!skill || !subjects.includes(skill.subject)) continue;
 
@@ -272,10 +323,61 @@ async function selectReviewSkills(
     }
   }
 
-  // Sort by days since practice (oldest first) and needs reinforcement
+  // Sort by days since practice (oldest first) and needs reinforcement.
   reviewCandidates.sort((a, b) => b.daysSincePractice - a.daysSincePractice);
 
+  // Audio lean: prefer listen-style (reading / sound) review items where
+  // available, keeping the days-since-practice order within each group.
+  if (preferredModality === "audio") {
+    reviewCandidates.sort((a, b) => {
+      const al = isListenStyleSubject(a.subject) ? 0 : 1;
+      const bl = isListenStyleSubject(b.subject) ? 0 : 1;
+      return al - bl;
+    });
+  }
+
   return reviewCandidates.slice(0, count);
+}
+
+// Pick a single skill for the guaranteed STRETCH bonus item. Prefers a skill the
+// child has already practiced (any progress level) so the extra activity builds on
+// known ground, then the next ready skill at or below grade, then any enabled-subject
+// skill at/below grade as a last resort. `exclude` holds skillIds already in today's
+// queue so the stretch item is genuinely additional, not a duplicate card.
+async function selectStretchSkill(
+  childId: string,
+  grade: string,
+  subjects: string[],
+  exclude: Set<string>,
+): Promise<Skill | undefined> {
+  const allSkills = await storage.getAllSkills();
+  const progress = await storage.getChildSkillProgress(childId);
+  const gradeOrder = ["K", "1", "2", "3", "4", "5"];
+  const childGradeIndex = gradeOrder.indexOf(grade);
+  const atOrBelowGrade = (s: Skill) => gradeOrder.indexOf(s.gradeLevel) <= childGradeIndex;
+  const inSubject = (s: Skill) => subjects.includes(s.subject);
+
+  // 1. A skill the child has already practiced, not already on today's queue.
+  for (const p of progress) {
+    if (exclude.has(p.skillId)) continue;
+    const skill = allSkills.find((s) => s.id === p.skillId);
+    if (skill && inSubject(skill)) return skill;
+  }
+
+  // 2. The next ready skill at or below grade, not already queued.
+  for (const skill of allSkills) {
+    if (!inSubject(skill) || exclude.has(skill.id)) continue;
+    if (!atOrBelowGrade(skill)) continue;
+    return skill;
+  }
+
+  // 3. Last resort: any enabled-subject skill at/below grade (even if queued).
+  for (const skill of allSkills) {
+    if (!inSubject(skill) || !atOrBelowGrade(skill)) continue;
+    return skill;
+  }
+
+  return undefined;
 }
 
 async function selectApplySkills(
@@ -301,6 +403,117 @@ async function selectApplySkills(
   // Shuffle and select random skills for application
   const shuffled = applyCandidates.sort(() => Math.random() - 0.5);
   return shuffled.slice(0, count);
+}
+
+type AdaptableItem = DailyQueueItem & {
+  // Set when a short day set this pending item aside, so undo can bring it back.
+  heldByShort?: boolean;
+  // Position before a subject order bias was applied, so undo can restore it.
+  baseOrder?: number;
+};
+
+// Bring today's already-built queue in line with the child's current adaptation
+// dials, touching only what the dials control. Adaptation is recomputed when a
+// lesson finishes, usually after today's queue was built, so without this a
+// stretch day could be claimed on the parent card while Today shows the old list.
+// Items the child already started or finished are always kept, and items are
+// never added or removed for other reasons:
+//   - stretch: make sure one pending STRETCH bonus item is present.
+//   - not stretch: drop a pending STRETCH item.
+//   - short: set aside pending learning items beyond the short day size, marking
+//     them so they come back when the day is no longer short.
+//   - subject order bias: reorder pending items, remembering the original order.
+export async function reconcileTodayQueueWithAdaptation(childId: string, date: string): Promise<void> {
+  const queue = await storage.getDailyQueue(childId, date);
+  if (!queue) return;
+  const state = await storage.getChildAdaptationState(childId);
+  const dayLength = state?.dayLength ?? "normal";
+  const bias = state?.subjectOrderBias ?? [];
+  const stored = ((queue.items ?? []) as AdaptableItem[]).map((it) => ({ ...it }));
+  const before = JSON.stringify(stored);
+  const started = (it: DailyQueueItem) => it.status === "COMPLETED" || it.status === "IN_PROGRESS";
+  const isLearning = (it: DailyQueueItem) => it.type !== "DEVOTIONAL";
+
+  // Bring back items a short day set aside, once the day is no longer short.
+  if (dayLength !== "short") {
+    for (const it of stored) {
+      if (it.heldByShort) {
+        it.status = "PENDING";
+        delete it.heldByShort;
+      }
+    }
+  }
+
+  let visible = stored.filter((it) => !it.heldByShort);
+  const held = stored.filter((it) => it.heldByShort);
+
+  // Stretch bonus item.
+  if (dayLength === "stretch") {
+    if (!visible.some((it) => it.type === "STRETCH")) {
+      const desired = await generateDailyQueue(childId, date, { dayLengthOverride: "stretch" });
+      const bonus = desired.find((it) => it.type === "STRETCH");
+      if (bonus) {
+        const devIdx = visible.findIndex((it) => it.type === "DEVOTIONAL");
+        if (devIdx >= 0) visible.splice(devIdx, 0, bonus);
+        else visible.push(bonus);
+      }
+    }
+  } else {
+    visible = visible.filter((it) => !(it.type === "STRETCH" && !started(it)));
+  }
+
+  // Short day: set aside pending learning items beyond the short size.
+  if (dayLength === "short") {
+    const shortQueue = await generateDailyQueue(childId, date, { dayLengthOverride: "short" });
+    const target = Math.max(1, shortQueue.filter(isLearning).length);
+    let learning = visible.filter(isLearning).length;
+    for (let i = visible.length - 1; i >= 0 && learning > target; i--) {
+      const it = visible[i];
+      if (!isLearning(it) || it.status !== "PENDING") continue;
+      it.status = "SKIPPED";
+      it.heldByShort = true;
+      held.push(it);
+      visible.splice(i, 1);
+      learning--;
+    }
+  }
+
+  // Subject order bias on pending items only.
+  const pendingSlots = () =>
+    visible.map((it, i) => i).filter((i) => visible[i].status === "PENDING" && isLearning(visible[i]));
+  if (bias.length > 0) {
+    visible.forEach((it, i) => {
+      if (it.baseOrder === undefined) it.baseOrder = i;
+    });
+    const slots = pendingSlots();
+    const pending = slots.map((i) => visible[i]);
+    const rank = (it: DailyQueueItem) => {
+      const r = it.subject ? bias.indexOf(it.subject) : -1;
+      return r < 0 ? bias.length : r;
+    };
+    const sorted = [...pending].sort((a, b) => rank(a) - rank(b) || (a.baseOrder ?? 0) - (b.baseOrder ?? 0));
+    slots.forEach((slot, k) => {
+      visible[slot] = sorted[k];
+    });
+  } else if (visible.some((it) => it.baseOrder !== undefined)) {
+    const slots = pendingSlots();
+    const pending = slots.map((i) => visible[i]);
+    const sorted = [...pending].sort((a, b) => (a.baseOrder ?? 0) - (b.baseOrder ?? 0));
+    slots.forEach((slot, k) => {
+      visible[slot] = sorted[k];
+    });
+    visible.forEach((it) => {
+      delete it.baseOrder;
+    });
+  }
+
+  const result = [...visible, ...held].map((it, i) => ({ ...it, order: i }));
+  const strip = (arr: unknown[]) => JSON.stringify(arr.map((x: any) => ({ ...x, order: 0 })));
+  if (strip(result) === strip(JSON.parse(before))) return;
+  await storage.updateDailyQueue(queue.id, {
+    items: result as DailyQueueItem[],
+    completedItems: result.filter((it) => it.status === "COMPLETED").length,
+  });
 }
 
 export async function getOrCreateDailyQueue(childId: string, date: string) {

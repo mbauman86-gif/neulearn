@@ -131,7 +131,7 @@ export function LessonPlayerCub({
           <div className="max-w-[80%] flex items-start gap-3">
             <button
               type="button"
-              onClick={() => playGoal(goal)}
+              onClick={() => playGoal(goal, "replay")}
               className="mt-2 shrink-0 w-9 h-9 rounded-full bg-nl-amber-500/10 flex items-center justify-center text-nl-amber-500 hover:bg-nl-amber-500/20 transition-colors"
               aria-label="Hear the goal again"
               data-testid="v2-goal-replay"
@@ -140,7 +140,7 @@ export function LessonPlayerCub({
             </button>
             <h1
               className="font-nl-display italic text-[28px] leading-tight text-nl-ink cursor-pointer"
-              onClick={() => playGoal(goal)}
+              onClick={() => playGoal(goal, "replay")}
             >
               {focalEmphasis && goal.includes(focalEmphasis) ? (
                 <>
