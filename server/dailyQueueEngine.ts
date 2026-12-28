@@ -5,10 +5,10 @@ const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spir
 
 // 3 core slots so all three default subjects (Reading, Math, Character) can fit in one day.
 // With 2, a child whose only DEVELOPING skill is in (say) MATH would fill slot 1 from MATH and
-// leave only one round-robin slot for the other two subjects — guaranteeing one of Reading
+// leave only one round-robin slot for the other two subjects, guaranteeing one of Reading
 // or Character is missing every day. 3 fits all three. If a parent later enables a 4th
 // subject (Writing, Spanish, Science), the round-robin rotates in whichever isn't represented.
-// Spiral Review (2) + Apply (1) + Devotional (1) on top — capped at ~40 min for K-2 sessions.
+// Spiral Review (2) + Apply (1) + Devotional (1) on top, capped at ~40 min for K-2 sessions.
 const CORE_ITEMS_PER_DAY = 3;
 const REVIEW_ITEMS_PER_DAY = 2; // Number of spiral review items
 const APPLY_ITEMS_PER_DAY = 1; // Number of transfer/application items
@@ -217,8 +217,8 @@ async function selectCoreSkills(
   const developingSubjectSet = new Set(Object.keys(subjectCounts));
   const allSubjects = Object.keys(bySubject).sort(() => Math.random() - 0.5);
   const subjectOrder = [
-    ...allSubjects.filter(s => !developingSubjectSet.has(s)), // subjects with NO slot yet — first pick
-    ...allSubjects.filter(s => developingSubjectSet.has(s)),  // subjects already represented — second pick
+    ...allSubjects.filter(s => !developingSubjectSet.has(s)), // subjects with NO slot yet, first pick
+    ...allSubjects.filter(s => developingSubjectSet.has(s)),  // subjects already represented, second pick
   ];
 
   let pass = 0;

@@ -20,7 +20,7 @@ interface AdaptationView {
 }
 
 // "How NeuLearn is adapting" card for one child on the parent dashboard
-// (v1-plan.md acceptance checks 1, 5). Plain words only — no mind-type labels.
+// (v1-plan.md acceptance checks 1, 5). Plain words only, no mind-type labels.
 export default function AdaptationCard({ childId, childName }: { childId: string; childName: string }) {
   const queryKey = ["/api/parent/children", childId, "adaptation"];
 
@@ -40,7 +40,7 @@ export default function AdaptationCard({ childId, childName }: { childId: string
     onSuccess: () => queryClient.invalidateQueries({ queryKey }),
   });
 
-  // The latest change that has not already been undone — the one Undo acts on.
+  // The latest change that has not already been undone, the one Undo acts on.
   const latestActiveChange = data?.changes?.find((c) => !c.undone);
 
   return (
@@ -70,7 +70,7 @@ export default function AdaptationCard({ childId, childName }: { childId: string
           <>
             {data?.state?.pinned && (
               <p className="text-xs text-muted-foreground mb-2">
-                Pinned — NeuLearn will keep this setup and make no automatic changes.
+                Pinned. NeuLearn will keep this setup and make no automatic changes.
               </p>
             )}
             <ul className="space-y-2">

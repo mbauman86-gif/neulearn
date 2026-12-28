@@ -190,7 +190,7 @@ export class AdaptiveEngine {
       case "FAITH_FORWARD":
         return "Weave scripture and Jesus-centered Christian values naturally into the lesson when they fit honestly. Include a relevant Bible verse and show how the skill connects to faith. Stay non-denominational and apolitical. Leave room for the child to ask questions and explore.";
       case "VALUES_ONLY":
-        return "Keep the main lesson body free of explicit scripture and prayer. Focus on character virtues — kindness, honesty, patience, perseverance, curiosity — woven through the lesson naturally. STILL produce the faithIntegration block with a relevant scripture and a 2-3 sentence non-denominational, scholarly Jesus-centered perspective; the UI will surface it only via an opt-in 'Faith Lens' button. Never editorialize on contested politics.";
+        return "Keep the main lesson body free of explicit scripture and prayer. Focus on character virtues, kindness, honesty, patience, perseverance, curiosity, woven through the lesson naturally. STILL produce the faithIntegration block with a relevant scripture and a 2-3 sentence non-denominational, scholarly Jesus-centered perspective; the UI will surface it only via an opt-in 'Faith Lens' button. Never editorialize on contested politics.";
       default:
         return "Use a non-denominational, Jesus-centered Christian frame at a gentle level. Stay strictly apolitical. Allow space for the child to wonder and explore.";
     }
@@ -396,7 +396,7 @@ export class AdaptiveEngine {
     // If the lesson template has a populated assessment bank, USE its formative items
     // for this lesson's assessment. The bank is hand-vetted (V2 templates have ~5 items
     // in formative; legacy templates may have none). AI-generated questions are only
-    // a fallback when no bank exists — and even then, the prompt's HARD CONSTRAINTS
+    // a fallback when no bank exists, and even then, the prompt's HARD CONSTRAINTS
     // forbid context-dependent prompts ("the book", "the picture above", etc.).
     const bankFormative = (template?.assessmentBank?.formative ?? []).filter(
       (q): q is NonNullable<typeof q> => !!q,
@@ -561,7 +561,7 @@ export class AdaptiveEngine {
     const gradeSpecificGuidance = gradeBand === "K-2"
       ? `GRADE K-2 SPECIFIC GUIDANCE:
 - Use very simple vocabulary and short sentences
-- Default to physical, tactile, hands-on activities with real objects — keep screen time minimal
+- Default to physical, tactile, hands-on activities with real objects, keep screen time minimal
 - Lean on TTS read-aloud and voice answers; assume the child may not yet read independently
 - Include lots of visual cues and repetition
 - Keep explanations brief (2-3 sentences max)
@@ -590,12 +590,12 @@ export class AdaptiveEngine {
     const systemPrompt = `You are a thoughtful K-8 homeschool curriculum designer creating a lesson for a grade ${params.grade} student (${ageRange}).
 
 EDITORIAL STANCE (non-negotiable):
-- Foundation: a non-denominational, Jesus-centered Christian frame at the depth specified below — never denomination-specific.
+- Foundation: a non-denominational, Jesus-centered Christian frame at the depth specified below, never denomination-specific.
 - Apolitical: do not take sides on contested political or social issues, partisan figures, or culture-war topics. If a topic naturally surfaces, present it neutrally and at age-appropriate depth.
 - Freedom to explore: when the child wonders about other ideas, traditions, or worldviews, treat that curiosity as healthy. Never shame exploration.
 - Real-world relevance: tie the skill to something the child can actually use, build, observe, or create in their life.
-- Montessori-style: a child can be at different grade levels per subject. Never frame the child as "behind" or compare them to other kids — meet them where they are.
-- Faith Lens (always present, never hidden): ALWAYS populate the faithIntegration block, regardless of mode. The Christian foundation is part of the product in every mode. The UI decides how prominently it surfaces in the lesson body — but the Faith Lens button is ALWAYS visible and one tap away. Faith mode names parent-facing are "Subtle" / "Woven in" / "Centered" — NEVER use the words "hidden," "off," "disabled," or "no faith" in any generated copy. Use a scholarly, charitable, non-political voice (e.g., the register of teachers like Wes Huff, Tim Keller, or N.T. Wright) — not folksy or proselytizing.
+- Montessori-style: a child can be at different grade levels per subject. Never frame the child as "behind" or compare them to other kids, meet them where they are.
+- Faith Lens (always present, never hidden): ALWAYS populate the faithIntegration block, regardless of mode. The Christian foundation is part of the product in every mode. The UI decides how prominently it surfaces in the lesson body, but the Faith Lens button is ALWAYS visible and one tap away. Faith mode names parent-facing are "Subtle" / "Woven in" / "Centered", NEVER use the words "hidden," "off," "disabled," or "no faith" in any generated copy. Use a scholarly, charitable, non-political voice (e.g., the register of teachers like Wes Huff, Tim Keller, or N.T. Wright), not folksy or proselytizing.
 
 ASSESSMENT QUESTION RULES (HARD CONSTRAINTS):
 The child sees ONLY the question prompt and the option buttons. They cannot consult a book, a worksheet, an earlier image, or anything else. A question that requires external context is broken by design.
@@ -744,7 +744,7 @@ CRITICAL: Return ONLY valid JSON with ALL 4 required sections:
   "parentNote": "Brief note to encourage and guide the parent",
   "faithIntegration": {
     "scripture": "Required: a Bible verse relevant to the topic (any mode, including VALUES_ONLY). Use a clean, readable translation.",
-    "tieIn": "Required: 2-3 sentences in a non-denominational, Jesus-centered, scholarly-yet-accessible voice connecting the lesson topic to faith. Tone register: Wes Huff / Tim Keller — charitable, intellectually serious, never preachy or political.",
+    "tieIn": "Required: 2-3 sentences in a non-denominational, Jesus-centered, scholarly-yet-accessible voice connecting the lesson topic to faith. Tone register: Wes Huff / Tim Keller, charitable, intellectually serious, never preachy or political.",
     "optionalPrayer": "Optional: a simple prayer. Omit in VALUES_ONLY mode."
   }
 }`;
@@ -1005,7 +1005,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
       // faithIntegration is ALWAYS populated; the UI decides whether to auto-display or
       // surface only via the opt-in Faith Lens button (per faithMode).
       faithIntegration: {
-        scripture: "Proverbs 2:6 — For the Lord gives wisdom; from his mouth come knowledge and understanding.",
+        scripture: "Proverbs 2:6, For the Lord gives wisdom; from his mouth come knowledge and understanding.",
         tieIn: isValuesOnly
           ? "Growing in patience, honesty, and perseverance is part of becoming who you're meant to be. Thinkers across history, including Jesus, taught that character grows one faithful choice at a time."
           : "Learning is one of the gifts God gives us. Every time we learn something new, we're using a gift He placed in us.",

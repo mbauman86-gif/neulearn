@@ -129,7 +129,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   storage.seedBadgeDefinitions().catch(err => console.error("Failed to seed badge definitions:", err));
   storage.seedInventoryItems().catch(err => console.error("Failed to seed inventory items:", err));
   
-  // Parent + child auth, impersonation — moved to modules/auth (ARCHITECTURE.md §2.2).
+  // Parent + child auth, impersonation, moved to modules/auth (ARCHITECTURE.md §2.2).
   app.use(authRouter);
 
   // Lightweight public feature-flag probe so the client can hide gated surfaces
@@ -1597,11 +1597,11 @@ CRITICAL REQUIREMENTS:
   
   // Import adaptive engine for lesson generation
   const { adaptiveEngine } = await import("./adaptiveEngine");
-  // Visible adapting engine (v1-plan.md) — recomputes between sessions.
+  // Visible adapting engine (v1-plan.md), recomputes between sessions.
   const { adaptationEngine } = await import("./adaptationEngine");
 
   // ============================================
-  // VISIBLE ADAPTING — PARENT ROUTES (v1-plan.md)
+  // VISIBLE ADAPTING, PARENT ROUTES (v1-plan.md)
   // ============================================
   // Shared parent-only + ownership guard for the adaptation endpoints.
   async function requireOwnedChild(req: any, res: any): Promise<string | null> {
@@ -1620,7 +1620,7 @@ CRITICAL REQUIREMENTS:
   }
 
   // What is adapting for this child: plain-words lines, the raw change log, and
-  // the current dials. Reads only — never recomputes here.
+  // the current dials. Reads only, never recomputes here.
   app.get("/api/parent/children/:childId/adaptation", requireAuth, async (req: any, res) => {
     try {
       const childId = await requireOwnedChild(req, res);
@@ -2315,7 +2315,7 @@ Does the child's answer meet the criteria?`
       });
       
       // Record learning signal for curriculum progression, AND feed the real mastery
-      // engine (Slice 1 — this attempt path previously only wrote learning_signals;
+      // engine (Slice 1, this attempt path previously only wrote learning_signals;
       // progressionEngine.updateChildMastery was wired solely into the separate
       // mastery-check flow, so a plain lesson's child_skill_progress row never moved).
       // Same skill-name match the mastery-check route (POST /api/mastery-check/:lessonId/score)
@@ -2414,7 +2414,7 @@ Does the child's answer meet the criteria?`
 
       // Visible adapting (v1-plan.md): a completed lesson is a between-sessions
       // moment, so recompute the adaptation dials. Never block the child on an
-      // error here — wrap and swallow.
+      // error here, wrap and swallow.
       try {
         await adaptationEngine.recomputeAdaptation(lesson.childId);
       } catch (adaptErr) {
@@ -2844,7 +2844,7 @@ Does the child's answer meet the criteria?`
       };
     }
 
-    // Cache miss — synthesize.
+    // Cache miss, synthesize.
     const mp3Response = await openaiDirect.audio.speech.create({
       model: "tts-1",
       voice,
@@ -2870,7 +2870,7 @@ Does the child's answer meet the criteria?`
     const audioBase64 = audioBuffer.toString("base64");
 
     // Store as a base64 data URI in audioUrl for now. When we migrate to object storage,
-    // upload the buffer to a bucket and store the GCS/S3 URL here instead — no API change.
+    // upload the buffer to a bucket and store the GCS/S3 URL here instead, no API change.
     const { id } = await storage.createAudioCache({
       contentHash,
       text,
@@ -2891,7 +2891,7 @@ Does the child's answer meet the criteria?`
     };
   }
 
-  // GET /api/audio-cache/:id — fetch a cached audio + timestamps payload by id.
+  // GET /api/audio-cache/:id, fetch a cached audio + timestamps payload by id.
   // Consumed by the v2 KaraokeText component (client/src/hooks/useKaraoke.ts).
   app.get("/api/audio-cache/:id", requireAuth, async (req: any, res) => {
     try {
@@ -2916,14 +2916,14 @@ Does the child's answer meet the criteria?`
     }
   });
 
-  // POST /api/audio-cache/prewarm — admin one-shot. Iterates the V2 reading templates
+  // POST /api/audio-cache/prewarm, admin one-shot. Iterates the V2 reading templates
   // and synthesizes audio for every distinct prompt + objective + mode-instruction
   // string. Idempotent: skips passages already in the cache (cache hit by content hash).
   // Run this once before the alpha so the kid hears karaoke instantly instead of
   // waiting on a fresh OpenAI round-trip.
   app.post("/api/audio-cache/prewarm", requireAuth, async (req: any, res) => {
     try {
-      // Parent-only — kids should not be able to trigger bulk synthesis.
+      // Parent-only, kids should not be able to trigger bulk synthesis.
       if (!req.session.userId) {
         return res.status(403).json({ error: "Parent session required" });
       }
@@ -2956,7 +2956,7 @@ Does the child's answer meet the criteria?`
     }
   });
 
-  // POST /api/audio-cache — synthesize (or hit cache) and return id + payload.
+  // POST /api/audio-cache, synthesize (or hit cache) and return id + payload.
   // Used during lesson template authoring and by clients that want to ensure a passage
   // is cached for later playback. Body: { text: string, voice?: string, speed?: number }.
   app.post("/api/audio-cache", requireAuth, async (req: any, res) => {
@@ -3033,7 +3033,7 @@ Does the child's answer meet the criteria?`
 
       // Feed the verdict into the progression engine. The mastery-check verdict counts
       // as exactly one attempt against the kid's success record for this skill, but it's
-      // a heavily weighted attempt — it's the only thing that gates promotion past
+      // a heavily weighted attempt, it's the only thing that gates promotion past
       // DEVELOPING because the gates also require varied contexts and spacing.
       if (lesson.targetSkillName) {
         const allSkills = await storage.getAllSkills();
@@ -3093,7 +3093,7 @@ Does the child's answer meet the criteria?`
     }
   });
 
-  // Manual "I'm stuck" / "Take a break" — the kid told us directly. We honor it AND
+  // Manual "I'm stuck" / "Take a break", the kid told us directly. We honor it AND
   // record it as a learning signal so the temperament model picks it up over time.
   app.post("/api/intervention/manual", requireAuth, async (req: any, res) => {
     try {
@@ -3125,7 +3125,7 @@ Does the child's answer meet the criteria?`
     }
   });
 
-  // Legacy endpoint kept for backwards compatibility — now goes through the cache so
+  // Legacy endpoint kept for backwards compatibility, now goes through the cache so
   // repeat reads of the same passage are free. Lesson-scoped authorization preserved.
   app.post("/api/adaptive/lessons/:lessonId/audio-with-timestamps", requireAuth, async (req: any, res) => {
     try {
@@ -3304,7 +3304,7 @@ Does the child's answer meet the criteria?`
         return res.status(400).json({ error: "signalType and data are required" });
       }
 
-      // Optional — this is the generic signal-writing route the client's Slice 1
+      // Optional, this is the generic signal-writing route the client's Slice 1
       // NarrationProvider (fluency) and any future disposition writers post through.
       // Malformed/unknown channel values are dropped rather than rejected: a bad
       // channel tag shouldn't cost the signal itself.

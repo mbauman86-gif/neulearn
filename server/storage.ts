@@ -4675,7 +4675,7 @@ export class DbStorage implements IStorage {
   }
 
   // ----- Lesson audio cache -----
-  // TTS audio + Whisper word timestamps cached by content hash. Critical cost guardrail —
+  // TTS audio + Whisper word timestamps cached by content hash. Critical cost guardrail , 
   // without this every read-along play would burn an OpenAI round-trip. See ENV.md for the
   // OpenAI billing limits we set as a backup safety net.
 
@@ -4735,7 +4735,7 @@ export class DbStorage implements IStorage {
   }
 
   // ============================================
-  // VISIBLE ADAPTING — signal reads + state/log CRUD
+  // VISIBLE ADAPTING, signal reads + state/log CRUD
   // ============================================
 
   // Last-N-days reads used by the adaptation engine. These are plain,

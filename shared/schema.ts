@@ -10,7 +10,7 @@ export const users = pgTable("users", {
   role: text("role").notNull().default("PARENT"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-  // Wall B (ARCHITECTURE.md §7) — soft-delete/right-to-delete. Root identity
+  // Wall B (ARCHITECTURE.md §7), soft-delete/right-to-delete. Root identity
   // table; child-owned tables already cascade-delete from `children`/`users`,
   // this is the lever for "delete without losing the audit trail" instead.
   deletedAt: timestamp("deleted_at"),
@@ -26,8 +26,8 @@ export const children = pgTable("children", {
   avatarUrl: text("avatar_url"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
-  // Wall B (ARCHITECTURE.md §7): "no DOB/age field anywhere — only grade (text).
-  // You cannot age-gate without age." Nullable — existing rows have none yet;
+  // Wall B (ARCHITECTURE.md §7): "no DOB/age field anywhere, only grade (text).
+  // You cannot age-gate without age." Nullable, existing rows have none yet;
   // treat as sensitive, derive an ageBand() rather than reading this directly
   // outside core/safety. ISO date string (YYYY-MM-DD), matching this schema's
   // existing text-date convention (see dailyQueues.date).
@@ -60,15 +60,15 @@ export const childSettings = pgTable("child_settings", {
 });
 
 // ============================================
-// WALL B — CHILD SAFETY / PRIVACY CORE (ARCHITECTURE.md §7)
+// WALL B, CHILD SAFETY / PRIVACY CORE (ARCHITECTURE.md §7)
 // ============================================
 // Compliance backbone the prior attempts never built: consent, moderation,
-// and access audit. Additive only — no existing table or column touched.
+// and access audit. Additive only, no existing table or column touched.
 // core/safety (Slice 1+) is the only code that should read/write these
 // directly; everything else goes through its SafetyService interface.
 
 // Consent capture. Michael's own-kids alpha: his consent under his own
-// parental authority is the model record — the mechanism is exercised
+// parental authority is the model record, the mechanism is exercised
 // from day one even though the external-counsel gate isn't triggered yet
 // (ARCHITECTURE.md §7 counsel checkpoint).
 export const consentRecords = pgTable("consent_records", {
@@ -83,7 +83,7 @@ export const consentRecords = pgTable("consent_records", {
   childScopeIdx: index("consent_records_child_scope_idx").on(table.childId, table.scope),
 }));
 
-// Real moderation pipeline — replaces the bare isHidden/isReported booleans
+// Real moderation pipeline, replaces the bare isHidden/isReported booleans
 // (ARCHITECTURE.md §7: "nothing consumes them"). Those columns stay as-is on
 // their existing tables (extend, don't replace); this table is where a report
 // actually gets reviewed and actioned. entityType/entityId is a loose
@@ -105,7 +105,7 @@ export const moderationEvents = pgTable("moderation_events", {
   statusIdx: index("moderation_events_status_idx").on(table.status),
 }));
 
-// "We can show what we did with a kid's data" — table stakes for the counsel
+// "We can show what we did with a kid's data", table stakes for the counsel
 // review (ARCHITECTURE.md §7). Every read of child data logs who/what/why.
 export const childDataAccessLog = pgTable("child_data_access_log", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -191,7 +191,7 @@ export const rewardState = pgTable("reward_state", {
   childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }).unique(),
   points: integer("points").notNull().default(0),
   badges: json("badges").$type<string[]>().notNull().default(sql`'[]'::json`),
-  // Three-currency reward system — Depth (stick-with-it / mastery), Explore (variety),
+  // Three-currency reward system, Depth (stick-with-it / mastery), Explore (variety),
   // Comeback (returning to skipped items). The mix is itself a temperament signal that feeds
   // back into the engine. Phase 1 migration 2026-05-04.
   depthCurrency: integer("depth_currency").notNull().default(0),
@@ -294,10 +294,10 @@ export const childSkillProgress = pgTable("child_skill_progress", {
   // - contextVarietyCount tracks how many distinct problem framings the child has demonstrated
   //   the skill across (gates promotion to FLUENT and TRANSFER)
   // - contextTagsSeen lists which framings have been seen, so we don't double-count repeats
-  // - practiceDaysCount counts distinct CALENDAR DAYS the kid practiced this skill — gates
+  // - practiceDaysCount counts distinct CALENDAR DAYS the kid practiced this skill, gates
   //   promotion to PROFICIENT (≥2 days) and FLUENT (≥4 days). Prevents mastery from being
   //   awarded inside a single cram session.
-  // - firstProficientAt timestamps the moment the kid first hit PROFICIENT — used by the
+  // - firstProficientAt timestamps the moment the kid first hit PROFICIENT, used by the
   //   FLUENT and TRANSFER retention checks ("still demonstrating the skill 7+ days later").
   lastPracticeTimestamp: timestamp("last_practice_timestamp"),
   contextVarietyCount: integer("context_variety_count").notNull().default(0),
@@ -405,7 +405,7 @@ export const lessonTemplates = pgTable("lesson_templates", {
 // Without this cache, every read-along plays would burn API budget. Phase 1 migration 2026-05-04.
 export const lessonAudioCache = pgTable("lesson_audio_cache", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
-  // SHA-256 of the (text + voice + speed) tuple — lets us hit-test before regenerating.
+  // SHA-256 of the (text + voice + speed) tuple, lets us hit-test before regenerating.
   contentHash: text("content_hash").notNull().unique(),
   // The text we synthesized.
   text: text("text").notNull(),
@@ -413,7 +413,7 @@ export const lessonAudioCache = pgTable("lesson_audio_cache", {
   voice: text("voice").notNull().default("nova"),
   speed: text("speed").notNull().default("0.9"),
   // Where the audio lives. Uses object-storage URL so the bucket can be re-hosted later
-  // without rewriting business logic — see ENV.md for the lock-in note.
+  // without rewriting business logic, see ENV.md for the lock-in note.
   audioUrl: text("audio_url").notNull(),
   audioBytes: integer("audio_bytes"),
   durationMs: integer("duration_ms"),
@@ -446,7 +446,7 @@ export type AudioRef = {
 };
 
 // Teach Phase - explains the concept and shows how to solve problems.
-// All `*_audio` fields are OPTIONAL — old lesson_instances generated before the karaoke
+// All `*_audio` fields are OPTIONAL, old lesson_instances generated before the karaoke
 // migration won't have them, and the player must still render plaintext. New lessons should
 // populate them so the karaoke read-along primitive can highlight word-by-word.
 export type TeachPhase = {
@@ -554,7 +554,7 @@ export const lessonInstances = pgTable("lesson_instances", {
   // CHECK - Assessment questions (AI-generated from bank or fresh)
   assessment: json("assessment").$type<LessonInstanceAssessment>(),
   
-  // Faith integration — ALWAYS populated regardless of faithMode (Phase 1 migration 2026-05-04).
+  // Faith integration, ALWAYS populated regardless of faithMode (Phase 1 migration 2026-05-04).
   // UI controls how prominently it surfaces (Subtle / Woven in / Centered), never availability.
   // The Faith Lens button is always shown; this block is what it reveals on tap.
   faithIntegration: json("faith_integration").$type<{
@@ -1981,11 +1981,11 @@ export const learningSignals = pgTable("learning_signals", {
   // Signal type
   signalType: text("signal_type").notNull(), // QUESTION_ATTEMPT, HINT_USED, VOICE_ANSWER, SESSION_TIME, PRACTICE_ACTIVITY, +Wall A/C additions below
 
-  // ARCHITECTURE.md §3: "one signal-collection system, two dials" — every
+  // ARCHITECTURE.md §3: "one signal-collection system, two dials", every
   // signal is tagged with a channel so core/mastery (Wall D), core/identity
   // (Wall A), and core/interface (Wall C) can each cheaply filter their own
   // slice of this one feed instead of three separate collectors. Nullable:
-  // existing rows predate this column and have no channel recorded yet —
+  // existing rows predate this column and have no channel recorded yet , 
   // backfill by signalType (QUESTION_ATTEMPT/PRACTICE_ACTIVITY/HINT_USED/
   // VOICE_ANSWER -> mastery, SESSION_TIME -> disposition) is a follow-up
   // migration, not this one; additive-safe until then.
@@ -2004,7 +2004,7 @@ export const learningSignals = pgTable("learning_signals", {
     wasSkipped?: boolean;
     expressedFrustration?: boolean; // Detected from voice/behavior
     expressedConfidence?: boolean;
-    [key: string]: unknown; // disposition/fluency payloads vary by signalType — see learningSignalSchema
+    [key: string]: unknown; // disposition/fluency payloads vary by signalType, see learningSignalSchema
   }>().notNull(),
 
   createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -2089,10 +2089,10 @@ export const recordLearningSignalSchema = z.object({
 export type RecordLearningSignal = z.infer<typeof recordLearningSignalSchema>;
 
 // ============================================
-// SIGNAL TAXONOMY — ONE FEED, THREE CHANNELS, TWO DIALS (ARCHITECTURE.md §3)
+// SIGNAL TAXONOMY, ONE FEED, THREE CHANNELS, TWO DIALS (ARCHITECTURE.md §3)
 // ============================================
 // recordLearningSignalSchema above is the legacy shape the one existing
-// write route (curriculum/signals) still validates against — left alone,
+// write route (curriculum/signals) still validates against, left alone,
 // not a behavior change. This discriminated union is the widened taxonomy
 // core/signals (Slice 1+) validates new signal writes against, so a bad
 // payload shape fails at the boundary instead of silently rotting the
@@ -2118,7 +2118,7 @@ const masterySignalSchema = z.object({
   }),
 });
 
-// Wall A (core/identity) — disposition channel. New signal types per
+// Wall A (core/identity), disposition channel. New signal types per
 // ARCHITECTURE.md §3; SESSION_TIME is the one that already existed.
 const dispositionSignalSchema = z.object({
   channel: z.literal("disposition"),
@@ -2142,7 +2142,7 @@ const dispositionSignalSchema = z.object({
   }).passthrough(),
 });
 
-// Wall C (core/interface) — fluency channel, all new (Slice 1+ narration
+// Wall C (core/interface), fluency channel, all new (Slice 1+ narration
 // promotion is what starts emitting these).
 const fluencySignalSchema = z.object({
   channel: z.literal("fluency"),
@@ -2219,7 +2219,7 @@ export type InsertDailyQueue = typeof dailyQueues.$inferInsert;
 //   - child_adaptation_state: the small set of dials the adaptation engine
 //     turns (difficulty nudge, support level, preferred modality, subject
 //     order, day length, pinned). These change framing/order/pace/support
-//     only — never the mastery gates in progressionEngine.
+//     only, never the mastery gates in progressionEngine.
 //   - path_changes: an append-only, parent-readable log of every change the
 //     engine makes, with the plain-words reason and the exact signals behind
 //     it, so every sentence on the parent card traces to real rows.

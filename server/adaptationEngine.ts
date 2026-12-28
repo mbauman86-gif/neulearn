@@ -88,7 +88,7 @@ function humanizeSkill(skillName: string | undefined, subject: string): string {
     .split(/\s+/)
     .filter(Boolean);
   if (words.length === 0) return humanizeSubject(subject);
-  // Keep it short and kid-friendly — first one or two words.
+  // Keep it short and kid-friendly, first one or two words.
   const label = words.slice(0, 2).join(" ").toLowerCase();
   // "Count to 10" would otherwise read as "count"; parents read "counting" more naturally.
   const nicer: Record<string, string> = { count: "counting", add: "adding", subtract: "subtracting", read: "reading" };
@@ -134,7 +134,7 @@ export function deriveSignals(args: {
 }): Derived {
   const { attempts, instances, signals, queues, skillProgress, enabledSubjects } = args;
 
-  // child_skill_progress — how many skills are mid-learning / flagged for
+  // child_skill_progress, how many skills are mid-learning / flagged for
   // reinforcement. Used to justify the support change with a real row count.
   const developingCount = skillProgress.filter((p) => p.masteryLevel === "DEVELOPING").length;
   const reinforcementCount = skillProgress.filter((p) => p.needsReinforcement).length;
