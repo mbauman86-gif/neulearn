@@ -47,6 +47,75 @@ interface JourneyPreview {
     totalTiles: number;
     percentComplete: number;
   };
+  // Real activity from daily_queues + lesson_instances (parent-facing: internal
+  // curriculum skill names). Present whether or not the legacy journey exists.
+  todayActivity: {
+    date: string;
+    total: number;
+    done: number;
+    items: Array<{ skillName: string; subject?: string; status: string }>;
+    nextPending: { skillName: string; subject?: string } | null;
+  } | null;
+  recentCompleted: Array<{
+    title: string;
+    targetSkillName: string;
+    subject: string;
+    completedAt: string | null;
+  }>;
+}
+
+// Plain-language summary of what the child actually did, from real queue + lesson data.
+// Shown instead of the misleading "journey will start..." copy whenever there is any
+// real activity. Uses the internal curriculum skill names, as parents expect.
+function ActivitySummary({ preview, childName }: { preview: JourneyPreview; childName: string }) {
+  const today = preview.todayActivity;
+
+  if (today && today.total > 0) {
+    const unit = today.total === 1 ? "activity" : "activities";
+    const headline =
+      today.done > 0
+        ? `${childName} finished ${today.done} of ${today.total} ${unit} today.`
+        : `${childName} has ${today.total} ${unit} lined up for today.`;
+    const doneNames = today.items.filter((i) => i.status === "COMPLETED").map((i) => i.skillName);
+
+    return (
+      <div className="space-y-1 text-sm" data-testid={`journey-activity-${preview.childId}`}>
+        <p className="font-medium">{headline}</p>
+        {doneNames.length > 0 && (
+          <p className="text-muted-foreground">
+            <span className="font-medium text-foreground">Done:</span> {doneNames.join(", ")}
+          </p>
+        )}
+        {today.nextPending ? (
+          <p className="text-muted-foreground">
+            <span className="font-medium text-foreground">Next:</span> {today.nextPending.skillName}
+          </p>
+        ) : (
+          today.done >= today.total && <p className="text-muted-foreground">All done for today. Nice work!</p>
+        )}
+      </div>
+    );
+  }
+
+  if (preview.recentCompleted.length > 0) {
+    return (
+      <div className="space-y-1 text-sm" data-testid={`journey-activity-${preview.childId}`}>
+        <p className="font-medium">{childName} recently finished:</p>
+        <p className="text-muted-foreground">
+          {preview.recentCompleted.map((r) => r.targetSkillName).join(", ")}
+        </p>
+      </div>
+    );
+  }
+
+  return null;
+}
+
+function hasRealActivity(preview: JourneyPreview): boolean {
+  return (
+    (!!preview.todayActivity && preview.todayActivity.total > 0) ||
+    preview.recentCompleted.length > 0
+  );
 }
 
 interface JourneyPreviewCardProps {
@@ -93,7 +162,8 @@ export default function JourneyPreviewCard({ childId, childName }: JourneyPrevie
     );
   }
 
-  if (!preview || !preview.hasJourney) {
+  // No legacy journey AND no real activity yet: the only honest "nothing here" state.
+  if (!preview || (!preview.hasJourney && !hasRealActivity(preview))) {
     return (
       <Card className="bg-muted/50">
         <CardHeader className="pb-3">
@@ -101,10 +171,28 @@ export default function JourneyPreviewCard({ childId, childName }: JourneyPrevie
             <MapPin className="w-4 h-4 text-muted-foreground" />
             {childName}'s Journey
           </CardTitle>
-          <CardDescription>
-            Journey will start when {childName} begins their first lesson
+          <CardDescription data-testid={`journey-empty-${childId}`}>
+            No lessons yet. Today's activities will show up here once {childName} starts learning.
           </CardDescription>
         </CardHeader>
+      </Card>
+    );
+  }
+
+  // Real activity but no legacy journey (the Phase 0 reality: worlds/tiles are never
+  // created). Show the plain-language progress instead of pretending nothing started.
+  if (!preview.hasJourney) {
+    return (
+      <Card>
+        <CardHeader className="pb-3">
+          <CardTitle className="text-base flex items-center gap-2">
+            <MapPin className="w-4 h-4 text-[var(--neulearn-teal)]" />
+            {childName}'s Journey
+          </CardTitle>
+        </CardHeader>
+        <CardContent>
+          <ActivitySummary preview={preview} childName={childName} />
+        </CardContent>
       </Card>
     );
   }
@@ -149,6 +237,12 @@ export default function JourneyPreviewCard({ childId, childName }: JourneyPrevie
               </div>
               <Progress value={preview.progress.percentComplete} className="h-2" />
             </div>
+
+            {hasRealActivity(preview) && (
+              <div className="border-t pt-3">
+                <ActivitySummary preview={preview} childName={childName} />
+              </div>
+            )}
 
             <CollapsibleContent className="space-y-4">
               {preview.currentTile && (

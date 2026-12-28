@@ -495,6 +495,22 @@ export interface IStorage {
       totalTiles: number;
       percentComplete: number;
     };
+    // Real day-to-day activity derived from daily_queues + lesson_instances, so the
+    // parent panel can reflect actual progress even when the legacy journey (worlds /
+    // tiles) was never created. Uses internal curriculum skill names (parent-facing).
+    todayActivity: {
+      date: string;
+      total: number;
+      done: number;
+      items: Array<{ skillName: string; subject?: string; status: string }>;
+      nextPending: { skillName: string; subject?: string } | null;
+    } | null;
+    recentCompleted: Array<{
+      title: string;
+      targetSkillName: string;
+      subject: string;
+      completedAt: string | null;
+    }>;
   } | null>;
 
   // ============================================
@@ -2863,15 +2879,36 @@ export class DbStorage implements IStorage {
       totalTiles: number;
       percentComplete: number;
     };
+    todayActivity: {
+      date: string;
+      total: number;
+      done: number;
+      items: Array<{ skillName: string; subject?: string; status: string }>;
+      nextPending: { skillName: string; subject?: string } | null;
+    } | null;
+    recentCompleted: Array<{
+      title: string;
+      targetSkillName: string;
+      subject: string;
+      completedAt: string | null;
+    }>;
   } | null> {
+    // Real activity (today's queue + recently completed lessons) is computed up front so
+    // it rides along whether or not the legacy journey exists. The legacy journey
+    // (worlds/tiles) is never seeded in Phase 0, so without this the panel would always
+    // claim "Journey will start when X begins their first lesson" even mid-progress.
+    const { todayActivity, recentCompleted } = await this.getChildActivitySummary(childId);
+
     const journeyData = await this.getJourneyData(childId);
-    
+
     if (!journeyData) {
       return {
         childId,
         hasJourney: false,
         upcomingTiles: [],
         progress: { tilesCompleted: 0, totalTiles: 0, percentComplete: 0 },
+        todayActivity,
+        recentCompleted,
       };
     }
 
@@ -2946,7 +2983,76 @@ export class DbStorage implements IStorage {
         totalTiles,
         percentComplete,
       },
+      todayActivity,
+      recentCompleted,
     };
+  }
+
+  // Today's queue progress + the few most recently finished lessons, from the real
+  // tables (daily_queues, lesson_instances). Parent-facing: returns internal curriculum
+  // skill names, never the kid-friendly ones.
+  private async getChildActivitySummary(childId: string): Promise<{
+    todayActivity: {
+      date: string;
+      total: number;
+      done: number;
+      items: Array<{ skillName: string; subject?: string; status: string }>;
+      nextPending: { skillName: string; subject?: string } | null;
+    } | null;
+    recentCompleted: Array<{
+      title: string;
+      targetSkillName: string;
+      subject: string;
+      completedAt: string | null;
+    }>;
+  }> {
+    const today = new Date().toISOString().split("T")[0];
+    const queue = await this.getDailyQueue(childId, today);
+
+    let todayActivity: {
+      date: string;
+      total: number;
+      done: number;
+      items: Array<{ skillName: string; subject?: string; status: string }>;
+      nextPending: { skillName: string; subject?: string } | null;
+    } | null = null;
+
+    if (queue && Array.isArray(queue.items) && queue.items.length > 0) {
+      const ordered = [...queue.items].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      const items = ordered.map((it) => ({
+        // Fall back to the description for items without a linked skill (e.g. devotional).
+        skillName: it.skillName || it.description || "Activity",
+        subject: it.subject,
+        status: it.status,
+      }));
+      const done = ordered.filter((it) => it.status === "COMPLETED").length;
+      const nextItem = ordered.find((it) => it.status === "PENDING" || it.status === "IN_PROGRESS");
+      todayActivity = {
+        date: today,
+        total: ordered.length,
+        done,
+        items,
+        nextPending: nextItem
+          ? { skillName: nextItem.skillName || nextItem.description || "Activity", subject: nextItem.subject }
+          : null,
+      };
+    }
+
+    const completedInstances = await db
+      .select()
+      .from(lessonInstances)
+      .where(and(eq(lessonInstances.childId, childId), eq(lessonInstances.status, "COMPLETED")))
+      .orderBy(desc(lessonInstances.completedAt))
+      .limit(3);
+
+    const recentCompleted = completedInstances.map((lesson) => ({
+      title: lesson.title,
+      targetSkillName: lesson.targetSkillName,
+      subject: lesson.subject,
+      completedAt: lesson.completedAt ? lesson.completedAt.toISOString() : null,
+    }));
+
+    return { todayActivity, recentCompleted };
   }
 
   // ============================================

@@ -64,10 +64,9 @@ export default function ChildLogin() {
     setIsLoading(true);
     try {
       await loginChild(selected.username, fullPin);
-      toast({
-        title: "Welcome back!",
-        description: `Let's start learning, ${selected.name}!`,
-      });
+      // No success toast here: the Today screen speaks its own greeting on arrival, and
+      // a toast landing on top of the Today cards (it covered the fourth card) is the
+      // opposite of welcoming for a pre-reader. Just go.
       setLocation("/v2/child/today");
     } catch (error: any) {
       toast({

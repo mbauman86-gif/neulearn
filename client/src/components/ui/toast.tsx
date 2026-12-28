@@ -14,7 +14,11 @@ const ToastViewport = React.forwardRef<
   <ToastPrimitives.Viewport
     ref={ref}
     className={cn(
-      "fixed top-0 z-[100] flex max-h-screen w-full flex-col-reverse p-4 sm:bottom-0 sm:right-0 sm:top-auto sm:flex-col md:max-w-[420px]",
+      // Anchored to the BOTTOM on every breakpoint (not top on mobile). The child
+      // screens render their content from the top — Today's activity cards, the login
+      // card's title/avatar/PIN pad — so a top toast landed right on top of them. A
+      // bottom toast stays clear of everything a kid needs to tap.
+      "fixed bottom-0 z-[100] flex max-h-screen w-full flex-col p-4 sm:right-0 md:max-w-[420px]",
       className
     )}
     {...props}

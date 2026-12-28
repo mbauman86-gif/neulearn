@@ -18,6 +18,7 @@ import { useAuth } from "@/lib/useAuth";
 import { useNarration, recordChildSignal } from "@/lib/useNarration";
 import { todayGreeting, todayChoicesAnnouncement, LESSON_START_FAILED_MESSAGE } from "@/lib/childCopy";
 import { TodayCub, DEFAULT_QUEUE_ICONS, type TodayQueueItem } from "@/components/v2/TodayCub";
+import { kidSkillName } from "@shared/kidSkillNames";
 import { TodayCompleteState } from "@/components/v2/primitives/TodayCompleteState";
 import { apiRequest } from "@/lib/queryClient";
 import type { QueueSection } from "@/components/v2/primitives/QueueCard";
@@ -88,10 +89,14 @@ export default function TodayPage() {
       .filter((item) => item.status !== "COMPLETED" && item.status !== "SKIPPED")
       .map((item): TodayQueueItem => {
         const section = SECTION_MAP[item.type];
+        // Kid-facing title. For a skilled card this is the warm kid name (so both the
+        // visible title and TodayCub's speaker read-aloud, which speaks title +
+        // subtitle, use it). Devotional items have no skillName, so kidSkillName falls
+        // back to the server-provided devotional title.
         return {
           id: item.id,
           section,
-          title: item.title || friendlyTitleForSkill(item.skillName, item.description),
+          title: kidSkillName(item.skillName, item.subject, item.title || item.description),
           subtitle: item.subtitle ?? subtitleForSection(section, item.skillName),
           minutes: item.estimatedMinutes ?? 10,
           icon: DEFAULT_QUEUE_ICONS[section],
@@ -254,16 +259,6 @@ export default function TodayPage() {
       />
     </>
   );
-}
-
-function friendlyTitleForSkill(skillName?: string, fallback?: string): string {
-  if (!skillName) return fallback || "Daily Devotional";
-  if (skillName.startsWith("digraph_")) {
-    const d = skillName.replace("digraph_", "");
-    return `Sounds in words: ${d}`;
-  }
-  if (skillName === "sight_words_first_25") return "Sight words you'll see everywhere";
-  return skillName.replace(/_/g, " ");
 }
 
 function subtitleForSection(section: QueueSection, skillName?: string): string {
