@@ -18,6 +18,7 @@ import { requireAuth } from "./core/auth/requireAuth";
 import { communityRouter } from "./modules/community/routes";
 import { aiTutorRouter } from "./modules/ai-tutor/routes";
 import { authRouter } from "./modules/auth/routes";
+import { careerRouter } from "./modules/career/routes";
 
 // OpenAI client using Replit AI proxy for chat completions
 const openai = new OpenAI({
@@ -4547,6 +4548,8 @@ Does the child's answer meet the criteria?`
   // requireFlag gate only intercepts its own paths, not every request in the app.
   app.use("/api/ai-teacher", aiTutorRouter);
   app.use("/api/community", communityRouter);
+  // Employee certification ladder (Smoke Alert pilot), gated the same way.
+  app.use("/api/career", careerRouter);
 
   const httpServer = createServer(app);
   return httpServer;

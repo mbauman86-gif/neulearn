@@ -24,6 +24,10 @@ import LessonPlayerCubDemo from "./pages/v2/LessonPlayerCubDemo";
 import TodayCubDemo from "./pages/v2/TodayCubDemo";
 import V2TodayPage from "./pages/v2/TodayPage";
 import V2LessonPage from "./pages/v2/LessonPage";
+import CareerLoginPage from "./pages/career/CareerLoginPage";
+import CareerLadderPage from "./pages/career/LadderPage";
+import CareerManagerPage from "./pages/career/ManagerPage";
+import CareerOwnerPage from "./pages/career/OwnerPage";
 
 function Loading() {
   return (
@@ -227,6 +231,15 @@ function Router() {
           </ProtectedChildRoute>
         )}
       </Route>
+
+      {/* Employee certification ladder (Smoke Alert pilot). Own login and session
+          key, so these never touch the parent and child guards above. The API
+          returns 403 unless CAREER_LADDER_ENABLED is set. */}
+      <Route path="/career">{() => <Redirect to="/career/login" />}</Route>
+      <Route path="/career/login">{() => <CareerLoginPage />}</Route>
+      <Route path="/career/ladder">{() => <CareerLadderPage />}</Route>
+      <Route path="/career/manager">{() => <CareerManagerPage />}</Route>
+      <Route path="/career/owner">{() => <CareerOwnerPage />}</Route>
 
       {/* Fallback */}
       <Route>
