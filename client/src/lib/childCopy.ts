@@ -35,3 +35,13 @@ export function tapYourNumbersPrompt(name: string): string {
 }
 
 export const WRONG_PIN_PROMPT = "Oops, wrong numbers. Let's try again.";
+
+export const EMPTY_ROSTER_MESSAGE = "Ask a grown up to open their account on this tablet first.";
+
+export const LESSON_START_FAILED_MESSAGE = "Oops. Let's try that again in a moment.";
+
+export function todayChoicesAnnouncement(count: number): string {
+  if (count === 0) return "You're all caught up for today.";
+  if (count === 1) return "You have one thing to explore today.";
+  return `You have ${count} things to explore today.`;
+}

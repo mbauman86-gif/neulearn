@@ -16,6 +16,7 @@ import { Switch } from "@/components/ui/switch";
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useFeatures } from "@/hooks/useFeatures";
 
 const US_STATES = [
   "Alabama", "Alaska", "Arizona", "Arkansas", "California", "Colorado", "Connecticut", 
@@ -91,44 +92,64 @@ interface ParentConnection {
 
 export default function CommunityPage() {
   const { toast } = useToast();
+  const { communityEnabled } = useFeatures();
   const [activeTab, setActiveTab] = useState("discover");
   const [showProfileSetup, setShowProfileSetup] = useState(false);
   const [showCreateGroup, setShowCreateGroup] = useState(false);
   const [selectedGroup, setSelectedGroup] = useState<CommunityGroup | null>(null);
   const [searchState, setSearchState] = useState("");
 
+  // Every query below is gated on communityEnabled so none of them fire (and none
+  // of them 403) while community is turned off for family safety.
   const { data: profileData, isLoading: profileLoading } = useQuery<{ profile: ParentProfile | null }>({
     queryKey: ["/api/community/profile"],
+    enabled: communityEnabled,
   });
 
   const discoverUrl = searchState ? `/api/community/discover?state=${encodeURIComponent(searchState)}` : "/api/community/discover";
   const { data: familiesData, isLoading: familiesLoading } = useQuery<{ families: Array<ParentProfile & { childCount: number }> }>({
     queryKey: [discoverUrl],
-    enabled: !!profileData?.profile?.isComplete,
+    enabled: communityEnabled && !!profileData?.profile?.isComplete,
   });
 
   const { data: myGroupsData } = useQuery<{ groups: Array<CommunityGroup & { membership: GroupMembership }> }>({
     queryKey: ["/api/community/my-groups"],
+    enabled: communityEnabled,
   });
 
   const groupsUrl = searchState ? `/api/community/groups?state=${encodeURIComponent(searchState)}` : "/api/community/groups";
   const { data: groupsData } = useQuery<{ groups: CommunityGroup[] }>({
     queryKey: [groupsUrl],
-    enabled: activeTab === "groups",
+    enabled: communityEnabled && activeTab === "groups",
   });
 
   const { data: connectionsData } = useQuery<{ connections: ParentConnection[] }>({
     queryKey: ["/api/community/connections?status=ACTIVE"],
-    enabled: activeTab === "connections",
+    enabled: communityEnabled && activeTab === "connections",
   });
 
   const { data: pendingRequestsData } = useQuery<{ requests: Array<ParentConnection & { requester: ParentProfile }> }>({
     queryKey: ["/api/community/connections/pending"],
-    enabled: activeTab === "connections",
+    enabled: communityEnabled && activeTab === "connections",
   });
 
-  const profile = profileData?.profile;
+  const profile = profileData?.profile ?? null;
   const needsProfileSetup = !profileLoading && (!profile || !profile.isComplete);
+
+  if (!communityEnabled) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 md:px-8 py-8">
+        <div className="max-w-xl mx-auto text-center py-16" data-testid="text-community-disabled">
+          <Users className="w-10 h-10 mx-auto mb-4 text-muted-foreground" />
+          <h1 className="text-2xl font-semibold mb-3">Community is turned off</h1>
+          <p className="text-muted-foreground">
+            Community is currently turned off for family safety. Parent-approved
+            family connections will open after our safety review is complete.
+          </p>
+        </div>
+      </div>
+    );
+  }
 
   if (profileLoading) {
     return (

@@ -9,18 +9,32 @@ import pg from "pg";
  *
  * A pre-reader taps his avatar, enters his PIN, reaches home, and completes one
  * narrated math activity end to end -- zero typing, zero required reading, zero
- * adult help anywhere on the path. This asserts:
- *   (a) no text <input> is ever focusable on the child path,
- *   (b) a narration call fires on every screen (login, home, activity), and
- *   (c) the activity records a real mastery-channel attempt -- child_skill_progress
- *       actually moves, not just a completion flag.
+ * adult help anywhere on the path. Critically, he starts from a FRESH daily-queue
+ * item with NO pre-linked lessonInstanceId: tapping the card must call
+ * POST /api/daily-queue/:queueId/items/:itemId/start-lesson, which creates a real
+ * lesson via the deterministic template fallback (no live OpenAI call) and opens it.
+ * This asserts:
+ *   (a) tapping the card starts a lesson (HTTP 200, never a 400 dead tap) and
+ *       navigates into /v2/child/lesson/:id,
+ *   (b) no text <input> is ever focusable on the child path,
+ *   (c) a narration call fires on every screen (login, home, activity),
+ *   (d) the activity records a real mastery-channel signal -- child_skill_progress
+ *       actually moves (attempt_count >= 2, mastery_level != NOT_STARTED), and
+ *   (e) the completed item disappears from Today.
  *
- * Fixture (child, lesson, pre-warmed audio cache) is seeded once for the whole
- * run by tests/setup/e2eGlobalSetup.ts; see that file for why no live OpenAI
- * call happens anywhere in this path.
+ * Fixture (child, FRESH queue, pre-warmed audio cache) is seeded once for the whole
+ * run by tests/setup/e2eGlobalSetup.ts; see that file for why no live OpenAI call
+ * happens anywhere in this path.
  */
 
 const FIXTURE_PATH = path.join(os.tmpdir(), "neulearn-e2e-fixture.json");
+
+interface FixtureQuestion {
+  prompt: string;
+  type: "number" | "text" | "choice" | "yes_no";
+  options: string[] | null;
+  correctAnswer: string;
+}
 
 interface Fixture {
   childId: string;
@@ -29,7 +43,9 @@ interface Fixture {
   name: string;
   skillId: string;
   databaseUrl: string;
+  queueItemId: string;
   narratedStrings: string[];
+  questions: FixtureQuestion[];
 }
 
 async function readFixture(): Promise<Fixture> {
@@ -42,7 +58,47 @@ async function assertNoFocusableTextInput(page: Page, screenName: string) {
   expect(count, `expected zero visible text <input> on ${screenName}`).toBe(0);
 }
 
-test("Elijah path: tap avatar, PIN, narrated math activity, real mastery signal", async ({ page }) => {
+/**
+ * Which option tile the correct answer maps to, mirroring AssessmentQuestion's own
+ * option-list construction (yes_no -> [Yes,No]; number without options -> 0..10;
+ * otherwise the question's options). Lets the spec drive whatever questions the
+ * deterministic fallback produced, without hard-coding this lesson's content.
+ */
+function correctOptionIndex(q: FixtureQuestion): number {
+  if (q.type === "yes_no") {
+    return q.correctAnswer.trim().toLowerCase() === "yes" ? 0 : 1;
+  }
+  if (q.type === "number" && !q.options) {
+    return Number(q.correctAnswer);
+  }
+  const options = q.options ?? [];
+  const idx = options.findIndex(
+    (o) => o.trim().toLowerCase() === q.correctAnswer.trim().toLowerCase(),
+  );
+  if (idx < 0) {
+    throw new Error(`correct answer "${q.correctAnswer}" not among options ${JSON.stringify(options)}`);
+  }
+  return idx;
+}
+
+// Answer every question on the current (try/check) step. The LessonPage auto-advances
+// ~900ms after each correct answer: within a step it moves to the next question, then
+// from "try" to "check", and from "check" to "done".
+async function answerAllQuestions(page: Page, questions: FixtureQuestion[], stepName: string) {
+  for (let i = 0; i < questions.length; i++) {
+    await expect(
+      page.getByTestId("v2-assessment-question"),
+      `assessment question ${i} should be visible on ${stepName}`,
+    ).toBeVisible();
+    // Prompt narration fires on a 250ms delayed timeout (AssessmentQuestion.tsx).
+    await page.waitForTimeout(500);
+    const index = correctOptionIndex(questions[i]);
+    await page.getByTestId(`v2-assessment-option-${index}`).click();
+    await page.waitForTimeout(1100); // 900ms auto-advance + margin
+  }
+}
+
+test("Elijah path: fresh queue, tap creates lesson, narrated math activity, real mastery signal", async ({ page }) => {
   const fixture = await readFixture();
 
   // Seed the device roster BEFORE any page script runs, so ChildLogin's first
@@ -70,6 +126,15 @@ test("Elijah path: tap avatar, PIN, narrated math activity, real mastery signal"
     }
   });
 
+  // Capture the start-lesson call so we can prove the card tap created a real lesson
+  // (HTTP 200) rather than dead-tapping with a 400.
+  const startLessonStatuses: number[] = [];
+  page.on("response", (res) => {
+    if (res.url().includes("/start-lesson") && res.request().method() === "POST") {
+      startLessonStatuses.push(res.status());
+    }
+  });
+
   // --- Screen 1: login (avatar + PIN, zero typing) ---
   await page.goto("/child/login");
   await assertNoFocusableTextInput(page, "login (avatar step)");
@@ -91,8 +156,15 @@ test("Elijah path: tap avatar, PIN, narrated math activity, real mastery signal"
   // fast would cancel it before the audio-cache request ever goes out.
   await page.waitForTimeout(700);
 
+  // Tap the fresh core card -> start-lesson creates a real lesson via template
+  // fallback and navigates into it.
   await page.getByTestId("v2-queue-card-core").click();
   await page.waitForURL(/\/v2\/child\/lesson\//);
+
+  // The tap must have created the lesson server-side: a 200, never a 400 dead tap.
+  expect(startLessonStatuses, "expected a start-lesson request on card tap").not.toHaveLength(0);
+  expect(startLessonStatuses, "start-lesson must not 400 on a fresh queue item").not.toContain(400);
+  expect(startLessonStatuses).toContain(200);
 
   // --- Screen 3: activity (goal -> show -> try -> check -> done) ---
   await assertNoFocusableTextInput(page, "lesson goal step");
@@ -107,25 +179,23 @@ test("Elijah path: tap avatar, PIN, narrated math activity, real mastery signal"
 
   await page.getByTestId("v2-ready-advance-button").click(); // show -> try
   await assertNoFocusableTextInput(page, "lesson try step");
-  await expect(page.getByTestId("v2-assessment-question")).toBeVisible();
-  // Question-prompt narration fires on a 250ms delayed timeout (AssessmentQuestion.tsx).
-  await page.waitForTimeout(500);
 
-  // "How much is 2 plus 1?" -- correctAnswer "3", number-tile options are
-  // ["0","1",...,"10"], so "3" is tile index 3.
-  await page.getByTestId("v2-assessment-option-3").click(); // try step answer
-  await page.waitForTimeout(1100); // 900ms auto-advance to check step
+  // Try step: answer every fallback question. Last correct answer auto-advances to check.
+  await answerAllQuestions(page, fixture.questions, "try step");
 
+  // Check step: the same questions render again; last correct answer advances to done.
   await assertNoFocusableTextInput(page, "lesson check step");
-  await page.waitForTimeout(500); // let the re-rendered prompt narrate again
-  await page.getByTestId("v2-assessment-option-3").click(); // check step answer
-  await page.waitForTimeout(1100); // 900ms auto-advance to done step
+  await answerAllQuestions(page, fixture.questions, "check step");
 
   await assertNoFocusableTextInput(page, "lesson done step");
   await page.getByTestId("v2-ready-advance-button").click(); // done -> complete
 
   await page.waitForURL(/\/v2\/child\/today/);
   await assertNoFocusableTextInput(page, "home after completion");
+
+  // --- The completed item left Today (no core card remains) ---
+  await expect(page.getByTestId("v2-today-cub")).toBeVisible();
+  await expect(page.getByTestId("v2-queue-card-core")).toHaveCount(0);
 
   // --- Narration fired on every screen ---
   expect(narrationRequests, "no narration attempted anywhere").not.toHaveLength(0);

@@ -2,7 +2,14 @@ name: CI
 
 on:
   push:
-    branches: [main, slice-0-foundations, slice-1-mastery-real]
+    branches:
+      - main
+      - slice-0-foundations
+      - slice-1-mastery-real
+      - slice-1-talking-login
+      - phase-0-repair
+      - 'slice-*'
+      - 'phase-*'
   pull_request:
 
 jobs:

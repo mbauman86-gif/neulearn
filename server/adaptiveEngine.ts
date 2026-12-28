@@ -788,8 +788,28 @@ Remember: A young child is learning this for the first time. Explain it like you
       }
     }
     
-    console.error("[AdaptiveEngine] All attempts failed:", lastError?.message);
-    throw new Error(`AI lesson generation failed after ${maxRetries + 1} attempts: ${lastError?.message || 'Unknown error'}. Please try again.`);
+    // FALLBACK (no spend, no dead-end): When OpenAI is unavailable, the key is
+    // invalid/missing, or every attempt failed validation, we do NOT throw and
+    // leave the child staring at a dead tap. We serve a deterministic,
+    // kid-friendly template lesson with real teach/practice/check content and a
+    // populated faithIntegration block (respecting faithMode). P0-2.
+    console.warn(
+      `[AdaptiveEngine] AI lesson generation failed after ${maxRetries + 1} attempts (${lastError?.message || "unknown error"}). Falling back to deterministic template lesson.`,
+    );
+    return this.createFallbackLesson(
+      {
+        childName: params.childName,
+        grade: params.grade,
+        subject: params.subject,
+        targetSkillName: params.targetSkillName,
+        objective: params.objective,
+        difficulty: params.difficulty,
+        mode: params.mode,
+        faithMode: params.faithMode,
+        sessionLength: params.sessionLength,
+      },
+      params.template,
+    );
   }
   
   private getModeInstructions(mode: LearningMode): string {
@@ -866,21 +886,50 @@ Remember: A young child is learning this for the first time. Explain it like you
 ${insights.map(i => `- ${i}`).join("\n")}`;
   }
   
-  private createFallbackLesson(params: {
-    childName: string;
-    grade: string;
-    subject: string;
-    targetSkillName: string;
-    objective: string;
-    difficulty: DifficultyLevel;
-    mode: LearningMode;
-    faithMode: string;
-    sessionLength: number;
-  }): AILessonResponse {
+  private createFallbackLesson(
+    params: {
+      childName: string;
+      grade: string;
+      subject: string;
+      targetSkillName: string;
+      objective: string;
+      difficulty: DifficultyLevel;
+      mode: LearningMode;
+      faithMode: string;
+      sessionLength: number;
+    },
+    template?: LessonTemplate,
+  ): AILessonResponse {
     const fallbackTeach = this.getFallbackTeach(params.subject, params.targetSkillName, params.difficulty);
     const fallbackPractice = this.getFallbackPracticePhase(params.subject, params.targetSkillName, params.difficulty);
-    const fallbackCheck = this.getFallbackCheck(params.subject, params.targetSkillName);
-    
+
+    // ASSESSMENT SOURCING: prefer the template's hand-vetted formative bank items
+    // (tappable, self-contained) when present; otherwise fall back to the built-in
+    // deterministic check. Keeps the fallback lesson free of typing for K-2.
+    const bankFormative = (template?.assessmentBank?.formative ?? []).filter(
+      (q): q is NonNullable<typeof q> => !!q,
+    );
+    const fallbackCheck: AILessonResponse["check"] =
+      bankFormative.length > 0
+        ? {
+            questions: bankFormative.slice(0, 3).map((q, i) => ({
+              questionId: q.questionId ?? `bank-${i}`,
+              prompt: q.prompt,
+              type: q.type as AILessonResponse["check"]["questions"][number]["type"],
+              options: q.options,
+              correctAnswer: q.correctAnswer,
+              hint: q.hint,
+            })),
+          }
+        : this.getFallbackCheck(params.subject, params.targetSkillName);
+
+    // Faith body policy by mode:
+    // - VALUES_ONLY: lesson body stays free of explicit scripture/prayer (handled in
+    //   teach/do copy, which is already virtue-first), faithIntegration still carries
+    //   scripture + tieIn for the opt-in Faith Lens button, and optionalPrayer is omitted.
+    // - All other modes: scripture + tieIn + a gentle optional prayer.
+    const isValuesOnly = params.faithMode === "VALUES_ONLY";
+
     return {
       title: `${params.subject} Fun: ${params.targetSkillName}`,
       goal: `Today you will learn ${params.objective.toLowerCase()}.`,
@@ -889,11 +938,14 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
       check: fallbackCheck,
       practicePhase: fallbackPractice,
       parentNote: `Take your time and follow ${params.childName}'s lead. If they seem frustrated, take a break and try again later. Celebrate all efforts!`,
-      // faithIntegration is always populated; UI decides whether to auto-display or surface only via the opt-in Faith Lens button (per faithMode).
+      // faithIntegration is ALWAYS populated; the UI decides whether to auto-display or
+      // surface only via the opt-in Faith Lens button (per faithMode).
       faithIntegration: {
         scripture: "Proverbs 2:6 — For the Lord gives wisdom; from his mouth come knowledge and understanding.",
-        tieIn: "Learning is one of the gifts God gives us. Every time we learn something new, we're using a gift He placed in us.",
-        optionalPrayer: params.faithMode === "VALUES_ONLY" ? undefined : "Dear God, thank You for helping us learn today. Amen.",
+        tieIn: isValuesOnly
+          ? "Growing in patience, honesty, and perseverance is part of becoming who you're meant to be. Thinkers across history, including Jesus, taught that character grows one faithful choice at a time."
+          : "Learning is one of the gifts God gives us. Every time we learn something new, we're using a gift He placed in us.",
+        optionalPrayer: isValuesOnly ? undefined : "Dear God, thank You for helping us learn today. Amen.",
       },
     };
   }
@@ -1139,12 +1191,13 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
             correctAnswer: "kuh",
           },
           {
+            // Kept as a tappable choice (not free text) so pre-readers never face a
+            // keyboard. The child taps and hears each option read aloud.
             questionId: "q2",
-            prompt: "Can you tell me a word that starts with the letter C?",
-            type: "text",
+            prompt: "Which word starts with the letter C?",
+            type: "choice",
+            options: ["cat", "dog", "sun"],
             correctAnswer: "cat",
-            answerCriteria: "Any word that starts with the letter C (like cat, car, cup, cake, cow, corn, etc.)",
-            useAIValidation: true,
           },
         ],
       };

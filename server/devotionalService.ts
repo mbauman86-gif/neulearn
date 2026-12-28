@@ -56,6 +56,52 @@ function getGradeLabel(grade: string): string {
   }
 }
 
+// Built-in, no-spend devotional used whenever OpenAI is unavailable, the key is
+// invalid/missing, or generation/parse fails. Age-appropriate, non-denominational,
+// Jesus-centered. VALUES_ONLY stays virtue-first with gentle scripture and NO prayer
+// prompt, matching the faith-mode policy used elsewhere in the product. P0-2.
+export function getFallbackDevotional(
+  child: Child & { settings: ChildSettings | null }
+): DevotionalContent {
+  const faithMode = child.settings?.faithMode || "FAITH_FORWARD";
+  const name = child.name || "friend";
+
+  if (faithMode === "VALUES_ONLY") {
+    return {
+      scriptureReference: "Proverbs 3:3",
+      scriptureText: "Let love and faithfulness never leave you.",
+      title: "Kindness Makes the World Brighter",
+      explanation: `Being kind means caring about how other people feel, ${name}. When you share, help, and use gentle words, you make someone's day better. Little acts of kindness are like tiny lights that add up to something big.`,
+      reflection: "Think about one kind thing you can do for someone in your family today.",
+      prayerPrompt: "",
+      deeperContext: "Try this today: do one quiet kind thing for someone without being asked, just because you care.",
+    };
+  }
+
+  if (faithMode === "FULL_DISCIPLESHIP") {
+    return {
+      scriptureReference: "Psalm 139:14",
+      scriptureText: "I praise you because I am fearfully and wonderfully made.",
+      title: "God Made You on Purpose",
+      explanation: `${name}, the Bible tells us that God made you with great care and love. You are not an accident. Every part of who you are was planned by a God who knows you and delights in you.`,
+      reflection: "Think about one thing that makes you special. Did you know God gave you that on purpose?",
+      prayerPrompt: "Dear God, thank You for making me just the way I am. Help me see myself the way You see me. Amen.",
+      deeperContext: "When we know we are loved by God, we can love others more freely too. Being 'wonderfully made' is true for every person you meet.",
+    };
+  }
+
+  // FAITH_FORWARD (default)
+  return {
+    scriptureReference: "Zephaniah 3:17",
+    scriptureText: "The Lord your God is with you; he will take great delight in you.",
+    title: "You Are Loved",
+    explanation: `${name}, no matter what happens today, God is right there with you. He is not far away, and He is glad you are His. When you feel happy or sad, He is close.`,
+    reflection: "Think about a time you felt safe and loved. God's love is even bigger than that.",
+    prayerPrompt: "Dear God, thank You for being with me today. Help me remember Your love. Amen.",
+    deeperContext: "Remember this verse today: God delights in you. You can carry that truth with you wherever you go.",
+  };
+}
+
 export async function generateDevotional(
   child: Child & { settings: ChildSettings | null }
 ): Promise<DevotionalContent> {
@@ -141,7 +187,17 @@ export async function ensureDevotionalForToday(
     return existing;
   }
 
-  const content = await generateDevotional(child);
+  let content: DevotionalContent;
+  try {
+    content = await generateDevotional(child);
+  } catch (error) {
+    // No 401/500 dead-end: when OpenAI is unavailable or the key is bad, serve a
+    // built-in scripture devotional and still persist it like a normal day. P0-2.
+    console.warn(
+      `[devotionalService] AI devotional generation failed (${error instanceof Error ? error.message : String(error)}). Falling back to built-in scripture devotional.`,
+    );
+    content = getFallbackDevotional(child);
+  }
 
   const devotional = await storage.createDevotional({
     childId,

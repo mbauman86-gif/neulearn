@@ -152,7 +152,9 @@ authRouter.post("/api/auth/child/login", async (req, res) => {
         return res.status(401).json({ error: "Invalid credentials" });
       }
 
-      // Store in session
+      // Clear any prior parent session on a shared family tablet before storing child session
+      delete req.session.userId;
+      delete req.session.impersonation;
       req.session.childId = child.id;
       req.session.role = "CHILD";
       

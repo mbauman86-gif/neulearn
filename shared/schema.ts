@@ -660,6 +660,7 @@ export const updateChildSchema = z.object({
   faithMode: z.enum(["FULL_DISCIPLESHIP", "FAITH_FORWARD", "VALUES_ONLY"]).optional(),
   learningStyle: z.enum(["HANDS_ON_MONTESSORI", "BALANCED", "DIGITAL_LIGHT"]).optional(),
   dyslexiaSupport: z.boolean().optional(),
+  devotionalCadence: z.enum(["daily", "weekly"]).optional(),
   readingStage: z.enum(["pre_reader", "emerging", "fluent_for_grade"]).optional(),
   mathStage: z.enum(["within_5", "within_10", "within_20"]).optional(),
   preferredModes: z.array(z.string()).optional(),

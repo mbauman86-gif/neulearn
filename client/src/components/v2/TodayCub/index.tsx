@@ -41,6 +41,9 @@ export interface TodayQueueItem {
   readonly subtitle: string;
   readonly minutes: number;
   readonly icon: LucideIcon;
+  /** Subject tag (MATH/READING/CHARACTER/SCIENCE/DEVOTIONAL), if known — picks
+   * the illustrated card badge. Falls back to a section-based badge when absent. */
+  readonly subject?: string;
   readonly hasAudio?: boolean;
 }
 
@@ -65,6 +68,9 @@ export interface TodayCubProps {
   readonly onSaveNew?: () => void;
   readonly onStuck: () => void;
   readonly onBreak: () => void;
+  /** Queue item id currently starting a lesson, if any. Disables that card and
+   * shows a spinner so the child can't double-tap while it's loading. */
+  readonly openingItemId?: string | null;
   /**
    * Optional override rendered in place of the queue + Later shelf when the queue
    * is empty (everything done for the day, or the parent hasn't generated one yet).
@@ -94,6 +100,7 @@ export function TodayCub({
   onSaveNew,
   onStuck,
   onBreak,
+  openingItemId = null,
   emptyState,
 }: TodayCubProps) {
   const { speak } = useNarration();
@@ -102,7 +109,7 @@ export function TodayCub({
 
   return (
     <div
-      className="bg-nl-canvas text-nl-ink font-nl-body min-h-[100dvh] pb-32"
+      className="bg-nl-canvas text-nl-ink font-nl-body min-h-[100dvh] pb-12"
       data-testid="v2-today-cub"
     >
       {/* Top chrome — small Ari + greeting (left), currencies + Faith Lens (right) */}
@@ -145,7 +152,7 @@ export function TodayCub({
         {isEmpty && emptyState ? (
           <section className="mt-8">{emptyState}</section>
         ) : (
-          <section className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6">
+          <section className="grid grid-cols-1 md:grid-cols-2 gap-5 sm:gap-6 mb-8 sm:mb-10">
             {queue.map((item) => (
               <QueueCard
                 key={item.id}
@@ -153,8 +160,9 @@ export function TodayCub({
                 title={item.title}
                 subtitle={item.subtitle}
                 minutes={item.minutes}
-                icon={item.icon}
+                subject={item.subject}
                 hasAudio={item.hasAudio ?? true}
+                isOpening={item.id === openingItemId}
                 onClick={() => onQueueItemClick(item.id)}
                 onSaveForLater={() => onSaveForLater(item.id)}
                 onPlayAudio={() => speak(`${item.title}. ${item.subtitle}`)}
@@ -166,7 +174,7 @@ export function TodayCub({
         {/* Later shelf — saved-for-later items + a "save new" CTA. Hidden in
             the empty/end-state so the celebration moment is uncluttered. */}
         {!isEmpty && (
-        <section className="mt-12 sm:mt-16">
+        <section className="mt-6 sm:mt-8">
           <h4 className="font-nl-display text-[20px] sm:text-[24px] text-nl-ink-secondary mb-5 sm:mb-6">
             Later shelf
           </h4>
@@ -200,21 +208,20 @@ export function TodayCub({
           </div>
         </section>
         )}
+        {/* Bottom chrome — swaps-left + I'm stuck + Take a break (in-flow so it never overlaps cards) */}
+        <div className="mt-10 pt-4 flex flex-wrap justify-between items-center gap-3">
+          <div className="flex items-center bg-nl-raised shadow-sm border border-black/5 rounded-full px-4 py-2.5 min-h-[48px]">
+            <Compass size={18} className="text-nl-slate-500 mr-2" />
+            <span className="font-nl-body font-bold text-nl-ink-secondary text-sm tracking-wide uppercase">
+              {swapsRemaining} {swapsRemaining === 1 ? "swap" : "swaps"} left
+            </span>
+          </div>
+          <div className="flex gap-3">
+            <StuckButton onClick={onStuck} />
+            <BreakButton onClick={onBreak} />
+          </div>
+        </div>
       </main>
-
-      {/* Bottom chrome — swaps-left + I'm stuck + Take a break */}
-      <div className="fixed bottom-6 left-0 w-full px-4 sm:px-6 flex justify-between items-end pointer-events-none z-50">
-        <div className="pointer-events-auto flex items-center bg-nl-raised shadow-lg border border-black/5 rounded-full px-4 py-2">
-          <Compass size={18} className="text-nl-slate-500 mr-2" />
-          <span className="font-nl-body font-bold text-nl-ink-secondary text-sm tracking-wide uppercase">
-            {swapsRemaining} {swapsRemaining === 1 ? "swap" : "swaps"} left
-          </span>
-        </div>
-        <div className="pointer-events-auto flex gap-3">
-          <StuckButton onClick={onStuck} />
-          <BreakButton onClick={onBreak} />
-        </div>
-      </div>
     </div>
   );
 }

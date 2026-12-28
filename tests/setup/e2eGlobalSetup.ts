@@ -147,72 +147,90 @@ export default async function setup() {
     learningStyle: "BALANCED",
   });
 
-  const goalText = "Today we will add and subtract within 5.";
-  const questionPrompt = "How much is 2 plus 1?";
   const today = new Date().toISOString().split("T")[0];
 
-  const lesson = await storage.createLessonInstance({
-    childId: child.id,
-    difficultyUsed: "easy",
-    modeUsed: "visual",
-    subject: "MATH",
-    title: "Add and Subtract within 5",
-    goal: goalText,
-    objective: "Add and subtract within 5 using pictures and taps.",
-    targetSkillName: mathSkill.name,
-    steps: [],
-    teachPhase: {
-      conceptExplanation: "Two groups joined together make one bigger group.",
-      workedExample: { problem: "1 + 1", answer: "2", steps: [] },
-    },
-    assessment: {
-      questions: [
-        {
-          questionId: "q1",
-          prompt: questionPrompt,
-          type: "number",
-          correctAnswer: "3",
-        },
-      ],
-    },
-    faithIntegration: {},
-    date: today,
-    kind: "PRACTICE",
-  });
-
+  // FRESH daily queue (P0-1 / Elijah step 4): the core item points at a skill but has
+  // NO pre-linked lessonInstanceId. Tapping it in the browser must hit
+  // POST /api/daily-queue/:queueId/items/:itemId/start-lesson, which builds a real
+  // lesson via the deterministic template fallback (no live OpenAI call) and links it.
+  // Nothing is seeded here that lets the child path skip that create-on-tap step.
+  const queueItemId = randomUUID();
   await storage.createDailyQueue({
     childId: child.id,
     date: today,
     items: [
       {
-        id: randomUUID(),
+        id: queueItemId,
         type: "CORE_LEARNING",
         skillId: mathSkill.id,
         skillName: mathSkill.name,
         subject: "MATH",
-        description: "Add and subtract within 5",
+        description: mathSkill.description,
         estimatedMinutes: 5,
         status: "PENDING",
-        lessonInstanceId: lesson.id,
         order: 0,
       },
     ],
     totalItems: 1,
   });
 
+  // The fallback lesson is deterministic for a given skill (fake OpenAI key => the AI
+  // path fails fast and falls back; no lesson template is seeded, so the built-in
+  // deterministic check is used). We build ONE reference copy here only to learn the
+  // exact strings the child path will narrate -- goal, worked example, and each
+  // assessment prompt -- then pre-warm their audio-cache entries. The browser creates
+  // its OWN identical-content lesson on tap; this reference copy is never linked to the
+  // queue, so Elijah still starts from a genuinely fresh item.
+  const { adaptiveEngine } = await import("../../server/adaptiveEngine");
+  const referenceLesson = await adaptiveEngine.buildLessonInstance(child.id, "MATH", mathSkill.id);
+
+  const lessonGoal = referenceLesson.goal ?? referenceLesson.objective;
+  const questions = (referenceLesson.assessment?.questions ?? []).map((q) => ({
+    prompt: q.prompt,
+    type: q.type,
+    options: q.options ? [...q.options] : null,
+    correctAnswer: String(q.correctAnswer),
+  }));
+  if (questions.length === 0) {
+    throw new Error("e2e fixture: fallback lesson produced no assessment questions to drive");
+  }
+
+  // Focal strings LessonPage narrates per step (pickFocal in LessonPage.tsx), so each is
+  // also a cache hit rather than a live-synthesis attempt.
+  const goalFocal = referenceLesson.targetSkillName.replace(/_/g, " ");
+  const showFocal = referenceLesson.teachPhase?.workedExample?.problem || referenceLesson.targetSkillName;
+
   // Pre-warm every string the Elijah path will narrate, so /api/audio-cache resolves
   // as a cache hit and never attempts a live OpenAI call. See file header.
   const greeting = `${greetingForTimeOfDay(new Date().getHours())}, ${childName}.`;
+  // narratedStrings[0..1] = login, [2] = home greeting, [3] = lesson goal,
+  // [4] = first question prompt. The elijah spec asserts narration fired on each screen
+  // using exactly these indices -- keep this order stable.
   const narratedStrings = [
     TAP_YOUR_PICTURE,
     tapYourNumbersPrompt(childName),
     greeting,
-    goalText,
-    questionPrompt,
+    lessonGoal,
+    questions[0].prompt,
   ];
+
+  // Everything the child path POSTs to /api/audio-cache across login, home, and the full
+  // lesson flow -- deduped. Pre-warming all of it keeps the run a pure cache-hit path
+  // (P0-3 hard rule: no OpenAI spend).
+  const prewarmStrings = Array.from(
+    new Set([
+      ...narratedStrings,
+      goalFocal,
+      showFocal,
+      "Your turn",
+      "Show what you know",
+      "Great work.",
+      ...questions.map((q) => q.prompt),
+    ]),
+  );
   const silentMp3Base64 =
     "SUQzBAAAAAAAI1RTU0UAAAAPAAADTGF2ZjU4LjI5LjEwMAAAAAAAAAAAAAAA//uQZAAAAAAAAAAAAAAAAAAAAAAA";
-  for (const text of narratedStrings) {
+  for (const text of prewarmStrings) {
     await storage.createAudioCache({
       contentHash: audioContentHash(text),
       text,
@@ -234,7 +252,9 @@ export default async function setup() {
       name: childName,
       skillId: mathSkill.id,
       databaseUrl,
+      queueItemId,
       narratedStrings,
+      questions,
     }),
     "utf-8",
   );
@@ -273,6 +293,17 @@ export default async function setup() {
 
   return async function teardown() {
     serverProcess.kill();
+    // Close THIS process's own DB pool (opened when we imported storage/adaptiveEngine
+    // to seed directly) before stopping embedded Postgres. Otherwise its idle
+    // connections get "terminating connection due to administrator command" when the
+    // DB is pulled out from under them, and pg emits that as an unhandled 'error'
+    // event that crashes the teardown process.
+    try {
+      const { pool } = await import("../../server/db");
+      await pool.end();
+    } catch {
+      // best-effort: a failed pool close must not block DB/file teardown below.
+    }
     await pg.stop();
     await fs.rm(dataDir, { recursive: true, force: true });
     await fs.rm(FIXTURE_PATH, { force: true });

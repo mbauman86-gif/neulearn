@@ -26,6 +26,23 @@ export interface UseTextToSpeechOptions {
   readonly speed?: number;
 }
 
+/**
+ * Last-resort narration when /api/audio-cache is unreachable (no live OpenAI key,
+ * offline, or a 500). Browser TTS isn't as warm as the real voice, but a pre-reader
+ * hearing something beats hearing nothing. Best-effort — never throws.
+ */
+function speakWithBrowserFallback(text: string, speed: number): void {
+  if (typeof window === "undefined" || !window.speechSynthesis) return;
+  try {
+    window.speechSynthesis.cancel();
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = speed;
+    window.speechSynthesis.speak(utterance);
+  } catch {
+    // Best-effort fallback; a throw here must never block the child's UI.
+  }
+}
+
 export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
   const speed = options.speed ?? 0.85;
   // Map of text → object URL of decoded audio, so repeats during the same session
@@ -37,6 +54,9 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
+    }
+    if (typeof window !== "undefined" && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
     }
   }, []);
 
@@ -55,7 +75,10 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ text: trimmed }),
           });
-          if (!res.ok) return;
+          if (!res.ok) {
+            speakWithBrowserFallback(trimmed, speed);
+            return;
+          }
           const body = (await res.json()) as AudioCachePayload;
           const blob = new Blob(
             [Uint8Array.from(atob(body.audio), (c) => c.charCodeAt(0))],
@@ -64,7 +87,9 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
           url = URL.createObjectURL(blob);
           cacheRef.current.set(trimmed, url);
         } catch {
-          // Silent failure — non-readers will need to wait for the operator to step in.
+          // Offline or no key — fall back to the browser's own voice rather than
+          // leaving a non-reader with silence.
+          speakWithBrowserFallback(trimmed, speed);
           return;
         }
       }

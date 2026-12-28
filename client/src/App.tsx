@@ -15,11 +15,8 @@ import CommunityPage from "./pages/parent/CommunityPage";
 import BillingPage from "./pages/parent/settings/BillingPage";
 import ProfilePage from "./pages/parent/settings/ProfilePage";
 import PlanView from "./components/PlanView";
-import ChildHome from "./components/ChildHome";
 import TaskDetail from "./components/TaskDetail";
 import AdaptiveLessonPage from "./pages/AdaptiveLessonPage";
-import SocialHub from "./pages/SocialHub";
-import BuddyProfile from "./pages/BuddyProfile";
 import LessonPlayerCubDemo from "./pages/v2/LessonPlayerCubDemo";
 import TodayCubDemo from "./pages/v2/TodayCubDemo";
 import V2TodayPage from "./pages/v2/TodayPage";
@@ -63,7 +60,7 @@ function Router() {
           const { user, child, isLoading } = useAuth();
           if (isLoading) return <Loading />;
           if (user) return <Redirect to="/parent/dashboard" />;
-          if (child) return <Redirect to="/child/home" />;
+          if (child) return <Redirect to="/v2/child/today" />;
           return <Redirect to="/parent/login" />;
         }}
       </Route>
@@ -147,13 +144,10 @@ function Router() {
         )}
       </Route>
 
-      {/* Child home (protected) - wrapped with DyslexiaProvider */}
+      {/* Legacy Tier 0 home — redirects to the narrated v2 Today screen so a
+          pre-reader never lands on a silent, text-dependent surface. */}
       <Route path="/child/home">
-        {() => (
-          <ProtectedChildRoute>
-            <ChildHome />
-          </ProtectedChildRoute>
-        )}
+        {() => <Redirect to="/v2/child/today" />}
       </Route>
 
       {/* Task detail (protected) - wrapped with DyslexiaProvider */}
@@ -174,22 +168,13 @@ function Router() {
         )}
       </Route>
 
-      {/* Social Hub (protected) - wrapped with DyslexiaProvider */}
+      {/* Legacy social surfaces — community is gated behind COMMUNITY_ENABLED
+          and these screens are text-dependent, so both redirect to v2 Today. */}
       <Route path="/child/social">
-        {() => (
-          <ProtectedChildRoute>
-            <SocialHub />
-          </ProtectedChildRoute>
-        )}
+        {() => <Redirect to="/v2/child/today" />}
       </Route>
-
-      {/* Buddy Profile (protected) - wrapped with DyslexiaProvider */}
       <Route path="/child/buddy/:childId">
-        {() => (
-          <ProtectedChildRoute>
-            <BuddyProfile />
-          </ProtectedChildRoute>
-        )}
+        {() => <Redirect to="/v2/child/today" />}
       </Route>
 
       {/* v2 visual rebuild — preview routes (no auth required during alpha review).

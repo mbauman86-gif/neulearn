@@ -6,7 +6,7 @@ import "./index.css";
 
 createRoot(document.getElementById("root")!).render(
   <Sentry.ErrorBoundary
-    fallback={({ error }) => (
+    fallback={({ error }: { error: unknown }) => (
       <div
         style={{
           minHeight: "100dvh",

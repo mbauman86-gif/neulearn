@@ -20,6 +20,7 @@ import {
   type WorldDefinition, type WorldTool, type ChildWorldProgress, type ChildWorldTool, type JourneyTile,
   type BuddyLink, type ActivityEvent, type ActivityReaction, type ActivityEventMetadata,
   type BuddyProfile, type ProfileReaction, type BuddyPoke,
+  type IdentityTag, type LearningStyle, type FunFact, type FavoriteSubject,
   type AvatarTraits, defaultAvatarTraits,
   type AiTeacherSession, type AiTeacherMessage,
   type ParentProfile, type CommunityGroup, type GroupMembership, type GroupPost, type PostReply, type ParentConnection, type ParentMessage,
@@ -567,10 +568,10 @@ export interface IStorage {
   updateBuddyProfile(childId: string, data: Partial<{
     theme: string;
     accentColor: string;
-    identityTags: string[];
-    learningStyles: string[];
-    funFacts: string[];
-    favoriteSubjects: string[];
+    identityTags: IdentityTag[];
+    learningStyles: LearningStyle[];
+    funFacts: FunFact[];
+    favoriteSubjects: FavoriteSubject[];
     topBuddyIds: string[];
   }>): Promise<BuddyProfile | undefined>;
   
@@ -1293,30 +1294,103 @@ export class DbStorage implements IStorage {
     grade: string;
     todayCompleted: number;
     todayTotal: number;
+    completionPercent: number;
     streakDays: number;
     totalPoints: number;
     weeklyActivity: Array<{ date: string; completed: number; total: number }>;
   }>> {
     const parentChildren = await this.getChildrenByParentId(parentId);
-    
+
+    // P0-7: real progress comes from the daily queue + lesson instances, not the
+    // legacy `tasks` table (which is empty for v2 children and made this return 0/0).
+    // Source of truth per day, in order: the generated daily queue, then lesson
+    // instances for that date, then the legacy task-based counts as a last resort
+    // (keeps older task-only children working).
+    const today = new Date();
+    const todayStr = today.toISOString().split("T")[0];
+
+    // Week window, Monday-based, matching getProgressStats.
+    const dayOfWeek = today.getDay();
+    const daysToSubtract = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+    const monday = new Date(today);
+    monday.setDate(monday.getDate() - daysToSubtract);
+    const weekDates: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(monday);
+      d.setDate(d.getDate() + i);
+      weekDates.push(d.toISOString().split("T")[0]);
+    }
+
     const summaries = await Promise.all(
       parentChildren.map(async (child) => {
         const stats = await this.getProgressStats(child.id);
         const rewards = await this.getRewardsByChildId(child.id);
-        
+
+        // All lesson instances for this child, bucketed by date.
+        const allInstances = await this.getLessonInstancesForChild(child.id);
+        const instancesByDate = new Map<string, LessonInstance[]>();
+        for (const inst of allInstances) {
+          const bucket = instancesByDate.get(inst.date) ?? [];
+          bucket.push(inst);
+          instancesByDate.set(inst.date, bucket);
+        }
+
+        // Daily queues for each day of the current week (plus today, always).
+        const datesToLoad = Array.from(new Set([...weekDates, todayStr]));
+        const queueEntries = await Promise.all(
+          datesToLoad.map(async (date) => [date, await this.getDailyQueue(child.id, date)] as const),
+        );
+        const queueByDate = new Map(queueEntries);
+
+        // Legacy task-based counts (fallback only) keyed by date.
+        const legacyByDate = new Map(stats.weeklyActivity.map((d) => [d.date, d]));
+
+        const countsForDate = (date: string): { completed: number; total: number } => {
+          const queue = queueByDate.get(date);
+          if (queue && queue.items.length > 0) {
+            return {
+              completed: queue.items.filter((it) => it.status === "COMPLETED").length,
+              total: queue.items.length,
+            };
+          }
+          const dayInstances = instancesByDate.get(date) ?? [];
+          if (dayInstances.length > 0) {
+            return {
+              completed: dayInstances.filter((i) => i.status === "COMPLETED").length,
+              total: dayInstances.length,
+            };
+          }
+          const legacy = legacyByDate.get(date);
+          return legacy ? { completed: legacy.completed, total: legacy.total } : { completed: 0, total: 0 };
+        };
+
+        const todayCounts = countsForDate(todayStr);
+        const completionPercent =
+          todayCounts.total > 0
+            ? Math.round((todayCounts.completed / todayCounts.total) * 100)
+            : 0;
+
+        const weeklyActivity = weekDates.map((date) => {
+          // Future days stay empty until work is assigned.
+          if (date > todayStr) return { date, completed: 0, total: 0 };
+          const c = countsForDate(date);
+          return { date, completed: c.completed, total: c.total };
+        });
+
         return {
           childId: child.id,
           childName: child.name,
           grade: child.grade,
-          todayCompleted: stats.todayCompleted,
-          todayTotal: stats.todayTotal,
+          todayCompleted: todayCounts.completed,
+          todayTotal: todayCounts.total,
+          completionPercent,
           streakDays: stats.streakDays,
           totalPoints: rewards?.points || 0,
-          weeklyActivity: stats.weeklyActivity,
+          weeklyActivity,
         };
       })
     );
-    
+
     return summaries;
   }
 
@@ -3399,10 +3473,10 @@ export class DbStorage implements IStorage {
   async updateBuddyProfile(childId: string, data: Partial<{
     theme: string;
     accentColor: string;
-    identityTags: string[];
-    learningStyles: string[];
-    funFacts: string[];
-    favoriteSubjects: string[];
+    identityTags: IdentityTag[];
+    learningStyles: LearningStyle[];
+    funFacts: FunFact[];
+    favoriteSubjects: FavoriteSubject[];
     topBuddyIds: string[];
   }>): Promise<BuddyProfile | undefined> {
     const [profile] = await db.update(buddyProfiles)

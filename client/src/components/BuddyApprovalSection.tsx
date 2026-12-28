@@ -7,6 +7,7 @@ import { Users, Check, X, Shield, Clock, UserPlus } from "lucide-react";
 import { AvatarRenderer } from "./AvatarRenderer";
 import { defaultAvatarTraits } from "@shared/schema";
 import type { AvatarTraits } from "@shared/schema";
+import { useFeatures } from "@/hooks/useFeatures";
 
 interface BuddyRequest {
   id: string;
@@ -42,9 +43,13 @@ function getAvatarTraits(child: { avatarTraits: AvatarTraits | null }): AvatarTr
 
 export function BuddyApprovalSection() {
   const { toast } = useToast();
+  const { communityEnabled } = useFeatures();
 
+  // Gated on COMMUNITY_ENABLED: this never fires the request (and never renders)
+  // while community is off, so /parent/dashboard stays free of 403s.
   const { data: pendingRequests = [], isLoading } = useQuery<BuddyRequest[]>({
     queryKey: ['/api/parent/social/buddy-requests'],
+    enabled: communityEnabled,
   });
 
   const approveMutation = useMutation({
@@ -89,7 +94,7 @@ export function BuddyApprovalSection() {
     },
   });
 
-  if (isLoading) {
+  if (!communityEnabled || isLoading) {
     return null;
   }
 

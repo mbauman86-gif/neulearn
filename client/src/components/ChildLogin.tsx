@@ -22,13 +22,19 @@ import { AvatarRenderer } from "./AvatarRenderer";
 import { defaultAvatarTraits } from "@shared/schema";
 import NeuLearnLogo from "./NeuLearnLogo";
 import ThemeInfoBubble from "./ThemeInfoBubble";
-import { TAP_YOUR_PICTURE, tapYourNumbersPrompt, WRONG_PIN_PROMPT } from "@/lib/childCopy";
+import {
+  TAP_YOUR_PICTURE,
+  tapYourNumbersPrompt,
+  WRONG_PIN_PROMPT,
+  EMPTY_ROSTER_MESSAGE,
+} from "@/lib/childCopy";
 
 const PIN_LENGTH = 4;
 
 export default function ChildLogin() {
   const [, setLocation] = useLocation();
   const [roster, setRoster] = useState<DeviceRosterEntry[]>([]);
+  const [rosterLoaded, setRosterLoaded] = useState(false);
   const [selected, setSelected] = useState<DeviceRosterEntry | null>(null);
   const [pin, setPin] = useState<string[]>([]);
   const [isLoading, setIsLoading] = useState(false);
@@ -39,15 +45,19 @@ export default function ChildLogin() {
 
   useEffect(() => {
     setRoster(readDeviceRoster());
+    setRosterLoaded(true);
   }, []);
 
+  // Pre-readers need to hear the prompt whether there's a roster to tap or not —
+  // the empty-roster message is the only thing standing between them and a dead
+  // silent screen.
   useEffect(() => {
-    if (!selected) {
-      const t = window.setTimeout(() => speak(TAP_YOUR_PICTURE), 400);
-      return () => window.clearTimeout(t);
-    }
+    if (!rosterLoaded || selected) return;
+    const message = roster.length === 0 ? EMPTY_ROSTER_MESSAGE : TAP_YOUR_PICTURE;
+    const t = window.setTimeout(() => speak(message), 400);
+    return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selected]);
+  }, [rosterLoaded, roster.length, selected]);
 
   async function submitPin(fullPin: string) {
     if (!selected) return;
@@ -161,7 +171,7 @@ function AvatarPicker({
         className="text-center text-lg text-muted-foreground py-8"
         data-testid="text-no-roster"
       >
-        Ask a grown up to open their account on this tablet first.
+        {EMPTY_ROSTER_MESSAGE}
       </p>
     );
   }

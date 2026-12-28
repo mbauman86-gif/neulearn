@@ -11,12 +11,12 @@
  * once the new endpoints are wired through. For now we show sensible defaults so the
  * son-test alpha can run.
  */
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/lib/useAuth";
 import { useNarration, recordChildSignal } from "@/lib/useNarration";
-import { todayGreeting } from "@/lib/childCopy";
+import { todayGreeting, todayChoicesAnnouncement, LESSON_START_FAILED_MESSAGE } from "@/lib/childCopy";
 import { TodayCub, DEFAULT_QUEUE_ICONS, type TodayQueueItem } from "@/components/v2/TodayCub";
 import { TodayCompleteState } from "@/components/v2/primitives/TodayCompleteState";
 import { apiRequest } from "@/lib/queryClient";
@@ -30,7 +30,9 @@ interface DailyQueueItem {
   // narrated Today screen to real data; fixed here rather than left for later.
   type: "CORE_LEARNING" | "SPIRAL_REVIEW" | "APPLY" | "DEVOTIONAL";
   status: "PENDING" | "IN_PROGRESS" | "COMPLETED" | "SKIPPED";
-  skillName: string;
+  skillName?: string;
+  description?: string;
+  subject?: string;
   lessonInstanceId: string | null;
   estimatedMinutes: number;
   title: string;
@@ -58,6 +60,8 @@ export default function TodayPage() {
   const queryClient = useQueryClient();
   const { speak } = useNarration();
   const greetedFor = useRef<string | null>(null);
+  const [openingItemId, setOpeningItemId] = useState<string | null>(null);
+  const [lessonError, setLessonError] = useState<{ itemId: string; message: string } | null>(null);
 
   const { data: queueData, isLoading } = useQuery<DailyQueueResponse>({
     queryKey: ["/api/daily-queue", childId],
@@ -87,26 +91,34 @@ export default function TodayPage() {
         return {
           id: item.id,
           section,
-          title: item.title || friendlyTitleForSkill(item.skillName),
+          title: item.title || friendlyTitleForSkill(item.skillName, item.description),
           subtitle: item.subtitle ?? subtitleForSection(section, item.skillName),
           minutes: item.estimatedMinutes ?? 10,
           icon: DEFAULT_QUEUE_ICONS[section],
+          subject: item.subject,
           hasAudio: true,
         };
       });
   }, [queueData]);
 
-  // Auto-narrate the greeting once per child per screen-load — the Elijah check
-  // (BUILD-PLAN.md Slice 1) requires narration to fire on the home screen exactly
-  // like it does on login and inside the lesson.
+  // Auto-narrate the greeting, then briefly announce today's choices, once per
+  // child per screen-load — the Elijah check (BUILD-PLAN.md Slice 1) requires
+  // narration to fire on the home screen exactly like it does on login and
+  // inside the lesson. The greeting string is left untouched so it keeps
+  // matching the pre-warmed audio-cache key; the choices announcement is new
+  // copy that narrates over the cache miss / browser-TTS fallback path.
   useEffect(() => {
-    if (!child?.name) return;
+    if (!child?.name || isLoading) return;
     const key = child.id;
     if (greetedFor.current === key) return;
     greetedFor.current = key;
-    const t = window.setTimeout(() => speak(todayGreeting(new Date().getHours(), child.name)), 400);
-    return () => window.clearTimeout(t);
-  }, [child?.id, child?.name, speak]);
+    const t1 = window.setTimeout(() => speak(todayGreeting(new Date().getHours(), child.name)), 400);
+    const t2 = window.setTimeout(() => speak(todayChoicesAnnouncement(queue.length)), 2800);
+    return () => {
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [child?.id, child?.name, isLoading, queue.length, speak]);
 
   if (!child) {
     // useAuth + ProtectedChildRoute handle the redirect; render nothing while it does.
@@ -122,7 +134,9 @@ export default function TodayPage() {
   }
 
   const handleQueueItemClick = (id: string) => {
-    if (!queueData) return;
+    // Ignore taps while a lesson is already starting — guards against the
+    // double-tap race the gentle-error banner would otherwise have to untangle.
+    if (!queueData || openingItemId) return;
     const item = queueData.items.find((q) => q.id === id);
     if (!item) return;
 
@@ -134,11 +148,32 @@ export default function TodayPage() {
 
     if (item.lessonInstanceId) {
       navigate(`/v2/child/lesson/${item.lessonInstanceId}?${queueParams}`);
-    } else if (childId) {
-      generateAndOpenLesson(item, childId, queueData.id, navigate).catch((err) => {
-        console.error("Failed to generate lesson:", err);
-      });
+      return;
     }
+
+    setLessonError(null);
+    setOpeningItemId(item.id);
+    startLessonForQueueItem(queueData.id, item.id)
+      .then((lessonInstanceId) => {
+        navigate(`/v2/child/lesson/${lessonInstanceId}?${queueParams}`);
+      })
+      .catch((err) => {
+        console.error("Failed to start lesson:", err);
+        setOpeningItemId(null);
+        setLessonError({ itemId: item.id, message: LESSON_START_FAILED_MESSAGE });
+        speak(LESSON_START_FAILED_MESSAGE);
+      });
+  };
+
+  const handleRetryLesson = () => {
+    if (!queueData || !lessonError) return;
+    const item = queueData.items.find((q) => q.id === lessonError.itemId);
+    if (!item) {
+      setLessonError(null);
+      return;
+    }
+    setLessonError(null);
+    handleQueueItemClick(item.id);
   };
 
   const handleSaveForLater = (queueItemId: string) => {
@@ -170,27 +205,59 @@ export default function TodayPage() {
   );
 
   return (
-    <TodayCub
-      childName={child.name ?? "friend"}
-      currencies={{ depth: 0, explore: 0, comeback: 0 }}
-      queue={queue}
-      laterShelf={[]}
-      swapsRemaining={3}
-      faithLens={{
-        scripture: "Train up a child in the way he should go.",
-        tieIn: "Each small step today is a kind of training. Learning is a long, kind shape.",
-      }}
-      faithMode="subtle"
-      onQueueItemClick={handleQueueItemClick}
-      onSaveForLater={handleSaveForLater}
-      onStuck={handleStuck}
-      onBreak={handleBreak}
-      emptyState={emptyState}
-    />
+    <>
+      {lessonError && (
+        <div
+          className="fixed top-4 left-1/2 -translate-x-1/2 z-[60] w-[92%] max-w-md"
+          data-testid="v2-lesson-start-error"
+        >
+          <div className="bg-nl-raised rounded-3xl shadow-xl border border-black/10 p-5 flex flex-col items-center gap-4 text-center">
+            <p className="font-nl-reading text-[18px] text-nl-ink">{lessonError.message}</p>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={handleRetryLesson}
+                className="min-w-[48px] min-h-[48px] px-5 py-3 rounded-full bg-nl-amber-500 text-white font-nl-body font-bold"
+                data-testid="v2-lesson-start-retry"
+              >
+                Try again
+              </button>
+              <button
+                type="button"
+                onClick={() => setLessonError(null)}
+                className="min-w-[48px] min-h-[48px] px-5 py-3 rounded-full bg-nl-canvas border border-black/10 font-nl-body font-bold"
+                data-testid="v2-lesson-start-dismiss"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+      <TodayCub
+        childName={child.name ?? "friend"}
+        currencies={{ depth: 0, explore: 0, comeback: 0 }}
+        queue={queue}
+        laterShelf={[]}
+        swapsRemaining={3}
+        faithLens={{
+          scripture: "Train up a child in the way he should go.",
+          tieIn: "Each small step today is a kind of training. Learning is a long, kind shape.",
+        }}
+        faithMode="subtle"
+        onQueueItemClick={handleQueueItemClick}
+        onSaveForLater={handleSaveForLater}
+        onStuck={handleStuck}
+        onBreak={handleBreak}
+        openingItemId={openingItemId}
+        emptyState={emptyState}
+      />
+    </>
   );
 }
 
-function friendlyTitleForSkill(skillName: string): string {
+function friendlyTitleForSkill(skillName?: string, fallback?: string): string {
+  if (!skillName) return fallback || "Daily Devotional";
   if (skillName.startsWith("digraph_")) {
     const d = skillName.replace("digraph_", "");
     return `Sounds in words: ${d}`;
@@ -199,10 +266,10 @@ function friendlyTitleForSkill(skillName: string): string {
   return skillName.replace(/_/g, " ");
 }
 
-function subtitleForSection(section: QueueSection, skillName: string): string {
+function subtitleForSection(section: QueueSection, skillName?: string): string {
   switch (section) {
     case "core":
-      return skillName.startsWith("digraph_") ? "Listen for these letter pairs" : "A new skill today";
+      return (skillName ?? "").startsWith("digraph_") ? "Listen for these letter pairs" : "A new skill today";
     case "review":
       return "Quick warm-up — you've got this";
     case "apply":
@@ -212,28 +279,14 @@ function subtitleForSection(section: QueueSection, skillName: string): string {
   }
 }
 
-async function generateAndOpenLesson(
-  item: DailyQueueItem,
-  childId: string,
-  queueId: string,
-  navigate: (path: string) => void,
-): Promise<void> {
-  // Mark the queue item IN_PROGRESS immediately so re-tapping resumes rather than regenerates
-  await apiRequest("PATCH", `/api/daily-queue/${queueId}/items/${item.id}`, {
-    status: "IN_PROGRESS",
-  }).catch(() => {});
-
-  const res = await apiRequest("POST", "/api/adaptive/lessons/generate", {
-    skillName: item.skillName,
-  });
-  const lesson = await res.json();
-  if (lesson?.id) {
-    // Store the lessonInstanceId on the queue item so future taps resume this lesson
-    await apiRequest("PATCH", `/api/daily-queue/${queueId}/items/${item.id}`, {
-      status: "IN_PROGRESS",
-      lessonInstanceId: lesson.id,
-    }).catch(() => {});
-
-    navigate(`/v2/child/lesson/${lesson.id}?queueId=${queueId}&queueItemId=${item.id}`);
+// Atomic server-side start: creates (or resumes) the lesson and links
+// lessonInstanceId onto the queue item in one call, instead of the client
+// juggling PATCH + generate + PATCH itself.
+async function startLessonForQueueItem(queueId: string, itemId: string): Promise<string> {
+  const res = await apiRequest("POST", `/api/daily-queue/${queueId}/items/${itemId}/start-lesson`);
+  const body = await res.json();
+  if (!body?.lessonInstanceId) {
+    throw new Error("Lesson did not start");
   }
+  return body.lessonInstanceId;
 }

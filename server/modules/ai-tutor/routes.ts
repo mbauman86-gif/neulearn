@@ -301,7 +301,7 @@ aiTutorRouter.get("/session/lesson/:lessonInstanceId", requireAuth, async (req: 
       return res.status(403).json({ error: "Child access only" });
     }
 
-    const session = await storage.getActiveSessionForLesson(req.params.lessonInstanceId);
+    const session = await storage.getActiveSessionForLesson(childId, req.params.lessonInstanceId);
     if (!session) {
       return res.status(404).json({ error: "No active session found" });
     }

@@ -15,6 +15,7 @@ import connectPgSimple from "connect-pg-simple";
 import { pool } from "./db";
 import { createHash } from "node:crypto";
 import { requireAuth } from "./core/auth/requireAuth";
+import { requireFlag, isFeatureEnabled } from "./core/safety/flags";
 import { communityRouter } from "./modules/community/routes";
 import { aiTutorRouter } from "./modules/ai-tutor/routes";
 import { authRouter } from "./modules/auth/routes";
@@ -131,6 +132,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Parent + child auth, impersonation — moved to modules/auth (ARCHITECTURE.md §2.2).
   app.use(authRouter);
 
+  // Lightweight public feature-flag probe so the client can hide gated surfaces
+  // (Community, free-text AI tutor) cleanly instead of firing requests that 403.
+  // Reads the same kill switches the server enforces (core/safety/flags.ts). P0-6/P0-9.
+  app.get("/api/features", (_req, res) => {
+    res.json({
+      communityEnabled: isFeatureEnabled("COMMUNITY_ENABLED"),
+      aiTutorEnabled: isFeatureEnabled("AI_TUTOR_FREETEXT"),
+    });
+  });
 
   // Child CRUD operations
   app.get("/api/children", requireAuth, async (req: any, res) => {
@@ -851,7 +861,7 @@ CRITICAL REQUIREMENTS:
             }
             
             // Remove duplicates
-            matchedSkills = [...new Map(matchedSkills.map(s => [s.id, s])).values()];
+            matchedSkills = Array.from(new Map(matchedSkills.map(s => [s.id, s])).values());
             
             // Fallback: if no strand matches, use first skill in subject (ordered by orderInStrand)
             if (matchedSkills.length === 0) {
@@ -2160,7 +2170,7 @@ Does the child's answer meet the criteria?`
           attemptNumber: currentAttempt,
           misconceptionTag: "skipped_for_parent",
           explanationForChild: "Skipped for parent to review later",
-          hint: null,
+          hint: undefined,
           nextAction: "parent_review",
         });
         
@@ -2417,7 +2427,6 @@ Does the child's answer meet the criteria?`
                   metadata: {
                     worldId: linkedTile.worldId,
                     worldName: world?.name || linkedTile.worldId,
-                    type: "world_completion",
                   },
                   visibility: "BUDDIES_ONLY",
                 });
@@ -3674,6 +3683,16 @@ Does the child's answer meet the criteria?`
   // ============================================
   // SOCIAL WORLD V1 - BUDDY SYSTEM ROUTES
   // ============================================
+  //
+  // P0-6 LOCKDOWN: every cross-family social surface (buddy search/discovery,
+  // buddy requests, feed, reactions, pokes, buddy profiles, and the parent-facing
+  // buddy-request approvals) is dead at the switch level behind COMMUNITY_ENABLED
+  // (default off -> 403 regardless of auth). A child in Family A cannot reach a
+  // child in Family B while the flag is off. These app.use() gates are registered
+  // BEFORE the handlers below, so Express runs them first for any matching path.
+  app.use("/api/social", requireFlag("COMMUNITY_ENABLED", "Community"));
+  app.use("/api/buddy-profile", requireFlag("COMMUNITY_ENABLED", "Community"));
+  app.use("/api/parent/social", requireFlag("COMMUNITY_ENABLED", "Community"));
 
   // Search for children by username to add as buddies
   app.get("/api/social/search", requireAuth, async (req: any, res) => {
@@ -3990,12 +4009,11 @@ Does the child's answer meet the criteria?`
       const event = await storage.createActivityEvent({
         childId,
         eventType: "LESSON_COMPLETED",
-        subjectArea: subject,
         metadata: {
           lessonId,
           lessonTitle,
-          accuracy: accuracy || 0,
-          pointsEarned: pointsEarned || 0,
+          subject: subject || lesson.subject,
+          xpEarned: pointsEarned || 0,
         },
         visibility: "BUDDIES_ONLY",
       });
@@ -4398,7 +4416,7 @@ Does the child's answer meet the criteria?`
       const pokes = await storage.getUnacknowledgedPokes(childId);
       
       // Get recent reactions on the child's activity (last 20)
-      const reactions = await storage.getReactionsForChildActivity(childId, 20);
+      const reactions = await storage.getChildReactionsReceived(childId, 20);
 
       // Format into unified notification structure
       const pokeNotifications = pokes.map(p => ({

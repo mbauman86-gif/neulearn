@@ -22,6 +22,11 @@ interface ChildWithSettings extends Child {
   avatarTraits?: AvatarTraits;
 }
 
+interface ChildProgressSummary {
+  childId: string;
+  completionPercent: number;
+}
+
 export default function HomePage() {
   const [, setLocation] = useLocation();
   const [showAddDialog, setShowAddDialog] = useState(false);
@@ -32,7 +37,7 @@ export default function HomePage() {
   const handleViewAsChild = async (childId: string) => {
     try {
       await impersonateChild(childId);
-      setLocation("/child/home");
+      setLocation("/v2/child/today");
     } catch (error) {
       console.error("Failed to switch to child view:", error);
     }
@@ -41,6 +46,12 @@ export default function HomePage() {
   const { data: children = [], isLoading } = useQuery<ChildWithSettings[]>({
     queryKey: ['/api/children'],
   });
+
+  // Same queryKey ProgressOverviewWidget uses, so React Query dedupes the request.
+  const { data: progressSummaries = [] } = useQuery<ChildProgressSummary[]>({
+    queryKey: ['/api/children/progress-summary'],
+  });
+  const completionByChildId = new Map(progressSummaries.map((s) => [s.childId, s.completionPercent]));
 
   // Cache this family's tap-your-avatar login roster on the device. ChildLogin.tsx
   // (Tier 0) reads this to resolve a tapped avatar to a username without typing —
@@ -161,7 +172,7 @@ export default function HomePage() {
               key={child.id}
               name={child.name}
               grade={child.grade as "K" | "1" | "2"}
-              completionPercent={0}
+              completionPercent={completionByChildId.get(child.id) ?? 0}
               points={child.rewardState?.points || 0}
               avatarTraits={child.avatarTraits}
               onViewPlans={() => setLocation(`/parent/child/${child.id}/plans`)}

@@ -30,7 +30,7 @@ export default function ParentDashboard() {
   const handleViewAsChild = async (childId: string) => {
     try {
       await impersonateChild(childId);
-      setLocation("/child/home");
+      setLocation("/v2/child/today");
     } catch (error) {
       console.error("Failed to switch to child view:", error);
     }

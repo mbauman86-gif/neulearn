@@ -24,12 +24,13 @@ import {
 } from "@/components/ui/collapsible";
 import NeuLearnLogo from "./NeuLearnLogo";
 import { useAuth } from "@/lib/useAuth";
+import { useFeatures } from "@/hooks/useFeatures";
 
 interface ParentLayoutProps {
   children: React.ReactNode;
 }
 
-const mainNavItems = [
+const baseNavItems = [
   {
     title: "Home",
     url: "/parent/dashboard",
@@ -40,12 +41,13 @@ const mainNavItems = [
     url: "/parent/lessons",
     icon: BookOpen,
   },
-  {
-    title: "Community",
-    url: "/parent/community",
-    icon: Users,
-  },
 ];
+
+const communityNavItem = {
+  title: "Community",
+  url: "/parent/community",
+  icon: Users,
+};
 
 const settingsSubItems = [
   {
@@ -61,6 +63,7 @@ const settingsSubItems = [
 export default function ParentLayout({ children }: ParentLayoutProps) {
   const [location, setLocation] = useLocation();
   const { logout } = useAuth();
+  const { communityEnabled } = useFeatures();
 
   const handleLogout = async () => {
     await logout();
@@ -68,6 +71,7 @@ export default function ParentLayout({ children }: ParentLayoutProps) {
   };
 
   const isSettingsActive = location.startsWith("/parent/settings");
+  const mainNavItems = communityEnabled ? [...baseNavItems, communityNavItem] : baseNavItems;
 
   const sidebarStyle = {
     "--sidebar-width": "16rem",
