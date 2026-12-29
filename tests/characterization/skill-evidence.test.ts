@@ -95,7 +95,8 @@ describe("parent mastery evidence", () => {
     expect(q2.rounds.map((r) => r.tries)).toEqual([1, 1]);
     expect(ev.history[0].finished).toBe(true);
     // Four answers plus the finished lesson.
-    expect(ev.sentence).toBe("Elijah is still learning this skill. Elijah got 3 of 5 results right, over 1 day.");
+    expect(ev.sentence).toBe("Elijah is still learning this skill. Elijah got 1 of 2 questions right on the first try, on 1 day.");
+    expect(ev.rule.checks[1].have).toBe("3 of 5 (60%)");
     expect(ev.rule.checks[0]).toMatchObject({ have: "5", met: true });
     expect(ev.rule.checks[2]).toMatchObject({ have: "1", met: false });
 

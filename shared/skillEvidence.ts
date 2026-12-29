@@ -30,6 +30,7 @@ export interface RuleCheck {
   have: string;
   need: string;
   met: boolean;
+  help?: string;
 }
 
 export interface SkillRule {

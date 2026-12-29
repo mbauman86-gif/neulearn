@@ -99,18 +99,14 @@ function checksFor(p: ChildSkillProgress | undefined, g: Gate): RuleCheck[] {
   const days = p?.practiceDaysCount ?? 0;
   const rate = results > 0 ? right / results : 0;
   return [
-    { label: "Results scored", have: String(results), need: `at least ${g.results}`, met: results >= g.results },
-    { label: "Share of results right", have: results > 0 ? `${right} of ${results} (${pct(rate)})` : "none yet", need: `at least ${pct(g.rate)}`, met: results > 0 && rate >= g.rate },
+    { label: "Scored answers", have: String(results), need: `at least ${g.results}`, met: results >= g.results, help: "Every answer counts, including retries. Each finished lesson adds one more." },
+    { label: "Share right", have: results > 0 ? `${right} of ${results} (${pct(rate)})` : "0", need: `at least ${pct(g.rate)}`, met: results > 0 && rate >= g.rate, help: "A finished lesson counts as right when at least 70% of its questions were right on the first try." },
     { label: "Days practiced", have: String(days), need: `at least ${g.days}`, met: days >= g.days },
-    { label: "Variety score", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety },
+    { label: "Lesson variety", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety, help: "Goes up with new lessons and lesson styles. One lesson can add 2." },
   ];
 }
 
-const NOTES = [
-  "Each answer is one result. Finishing a lesson adds one more result, which counts as right when at least 70% of its questions were right on the first try.",
-  "The variety score is the mastery rule's own count of lessons and lesson styles. One lesson can add 2 to it.",
-  "Once a level is reached it stays, even if later results dip.",
-];
+const NOTES = ["All of these must be met at the same time. Once a level is reached it stays, even if later answers dip."];
 
 function ruleFor(verdict: SkillVerdict, p: ChildSkillProgress | undefined): SkillRule {
   if (verdict === "practicing" || verdict === "mastered") {
@@ -133,10 +129,13 @@ function ruleFor(verdict: SkillVerdict, p: ChildSkillProgress | undefined): Skil
   return { heading: "What it takes to reach Practicing", checks: checksFor(p, PRACTICING), notes: NOTES };
 }
 
-function sentenceFor(name: string, verdict: SkillVerdict, p: ChildSkillProgress | undefined, linked: boolean): string {
-  const facts = p && p.attemptCount > 0
-    ? `${name} got ${p.successCount} of ${plural(p.attemptCount, "result")} right, over ${plural(p.practiceDaysCount, "day")}.`
-    : "";
+function sentenceFor(name: string, verdict: SkillVerdict, p: ChildSkillProgress | undefined, linked: boolean, totals: SkillEvidence["totals"]): string {
+  const days = p && p.practiceDaysCount > 0 ? `, on ${plural(p.practiceDaysCount, "day")}` : "";
+  const facts = totals.firstTryTotal > 0
+    ? `${name} got ${totals.firstTryRight} of ${plural(totals.firstTryTotal, "question")} right on the first try${days}.`
+    : p && p.attemptCount > 0
+      ? `${name} got ${p.successCount} of ${plural(p.attemptCount, "scored answer")} right${days}.`
+      : "";
   switch (verdict) {
     case "not_started": return `${name} has not started this skill yet, so there is nothing to judge.`;
     case "learning": return `${name} is still learning this skill. ${facts}`;
@@ -229,19 +228,20 @@ export async function getSkillEvidence(childId: string, skillId: string): Promis
   const e = found?.entries.find((x) => x.summary.id === skillId);
   if (!found || !e) return null;
   const sum = (f: (l: LessonEvidence) => number) => e.history.reduce((n, l) => n + f(l), 0);
+  const totals = {
+    lessons: e.history.length,
+    questions: sum((l) => l.questions.length),
+    answers: sum((l) => l.answers),
+    firstTryRight: sum((l) => l.firstTryRight),
+    firstTryTotal: sum((l) => l.firstTryTotal),
+  };
   return {
     ...e.summary,
     childName: found.childName,
     description: e.skill?.description ?? null,
-    sentence: sentenceFor(found.childName, e.summary.verdict, e.progress, !!e.skill),
+    sentence: sentenceFor(found.childName, e.summary.verdict, e.progress, !!e.skill, totals),
     rule: ruleFor(e.summary.verdict, e.progress),
-    totals: {
-      lessons: e.history.length,
-      questions: sum((l) => l.questions.length),
-      answers: sum((l) => l.answers),
-      firstTryRight: sum((l) => l.firstTryRight),
-      firstTryTotal: sum((l) => l.firstTryTotal),
-    },
+    totals,
     history: e.history,
   };
 }
