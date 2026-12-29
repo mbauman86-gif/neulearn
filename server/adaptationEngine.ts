@@ -153,6 +153,29 @@ export function honestPaceSummary(summary: string): string {
   return m ? stretchSummary(m[1]) + summary.slice(m[0].length) : summary;
 }
 
+// The picture lean is decided only from first-try accuracy across the week's answers
+// (and fewer than NARRATION_LEAN read-aloud replays). Speed is never measured and no
+// comparison between kinds of questions is made, so the line says only that.
+export function pictureLeanSummary(childName: string, correct: number, total: number): string {
+  return `${childName} got ${correct} of ${total} questions right on the first try this week and rarely replayed the read-aloud, so lessons now use picture tiles for answers.`;
+}
+
+const OLD_PICTURE_LINE = /^(.+?) answers fastest and most accurately with tap-and-picture questions, so lessons now lean that way\.$/;
+
+/** Rewords an old stored picture-lean line from the signal that was logged with it. */
+export function honestModalitySummary(summary: string, signals: PathChangeSignal[] = []): string {
+  const m = summary.match(OLD_PICTURE_LINE);
+  if (!m) return summary;
+  for (const s of signals ?? []) {
+    const logged = s.source === "lesson_attempts" ? s.detail.match(/^(\d+) tap answers, (\d+)% right first try$/) : null;
+    if (logged && Number(logged[1]) > 0) {
+      const total = Number(logged[1]);
+      return pictureLeanSummary(m[1], Math.round((Number(logged[2]) / 100) * total), total);
+    }
+  }
+  return `${m[1]} got most questions right on the first try this week and rarely replayed the read-aloud, so lessons now use picture tiles for answers.`;
+}
+
 function dateNDaysAgo(days: number): Date {
   const d = new Date();
   d.setDate(d.getDate() - days);
@@ -507,7 +530,7 @@ export class AdaptationEngine {
           field: "preferredModality",
           from: state.preferredModality,
           to: target,
-          summary: `${childName} answers fastest and most accurately with tap-and-picture questions, so lessons now lean that way.`,
+          summary: pictureLeanSummary(childName, Math.round(d.overallFirstTryAcc * d.totalFirstTry), d.totalFirstTry),
           signals: [
             { source: "lesson_attempts", detail: `${d.totalFirstTry} tap answers, ${Math.round(d.overallFirstTryAcc * 100)}% right first try` },
           ],
@@ -806,7 +829,7 @@ export class AdaptationEngine {
 
     const summaryLines =
       shown.length > 0
-        ? shown.map((c) => honestPaceSummary(c.summary))
+        ? shown.map((c) => honestModalitySummary(honestPaceSummary(c.summary), c.signals))
         : [`No change yet, still learning how ${name} learns.`];
     // `changes` reflects exactly the shown lines so the card's Undo acts on a line
     // the parent can actually see.
