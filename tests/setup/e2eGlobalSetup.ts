@@ -7,9 +7,13 @@ import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import EmbeddedPostgres from "embedded-postgres";
 import bcrypt from "bcrypt";
 import {
-  greetingForTimeOfDay,
+  celebrateEffort,
+  COMMON_CHILD_LINES,
+  homecomingLine,
   TAP_YOUR_PICTURE,
   tapYourNumbersPrompt,
+  todayGreeting,
+  treasureLine,
 } from "../../client/src/lib/childCopy";
 
 const SERVER_PORT = 5000;
@@ -187,6 +191,7 @@ export default async function setup() {
   const lessonGoal = referenceLesson.goal ?? referenceLesson.objective;
   const questions = (referenceLesson.assessment?.questions ?? []).map((q) => ({
     prompt: q.prompt,
+    hint: q.hint ?? "",
     type: q.type,
     options: q.options ? [...q.options] : null,
     correctAnswer: String(q.correctAnswer),
@@ -195,14 +200,18 @@ export default async function setup() {
     throw new Error("e2e fixture: fallback lesson produced no assessment questions to drive");
   }
 
-  // Focal strings LessonPage narrates per step (pickFocal in LessonPage.tsx), so each is
-  // also a cache hit rather than a live-synthesis attempt.
-  const goalFocal = referenceLesson.targetSkillName.replace(/_/g, " ");
-  const showFocal = referenceLesson.teachPhase?.workedExample?.problem || referenceLesson.targetSkillName;
+  // What Ari says on the Show step (LessonPlayerCub), one line at a time.
+  const teach = referenceLesson.teachPhase;
+  const showLines = [
+    teach?.conceptExplanation,
+    teach?.workedExample?.problem,
+    ...(teach?.workedExample?.steps ?? []).map((s) => s.instruction),
+    teach?.workedExample?.answer,
+  ].filter((line): line is string => !!line);
 
   // Pre-warm every string the Elijah path will narrate, so /api/audio-cache resolves
   // as a cache hit and never attempts a live OpenAI call. See file header.
-  const greeting = `${greetingForTimeOfDay(new Date().getHours())}, ${childName}.`;
+  const greeting = todayGreeting(new Date().getHours(), childName);
   // narratedStrings[0..1] = login, [2] = home greeting, [3] = lesson goal,
   // [4] = first question prompt. The elijah spec asserts narration fired on each screen
   // using exactly these indices -- keep this order stable.
@@ -220,12 +229,13 @@ export default async function setup() {
   const prewarmStrings = Array.from(
     new Set([
       ...narratedStrings,
-      goalFocal,
-      showFocal,
-      "Your turn",
-      "Show what you know",
-      "Great work.",
-      ...questions.map((q) => q.prompt),
+      ...COMMON_CHILD_LINES,
+      ...showLines,
+      ...questions.flatMap((q) => [q.prompt, q.hint].filter(Boolean)),
+      celebrateEffort("adding"),
+      treasureLine("Kite", false),
+      homecomingLine("Number Hills", false),
+      homecomingLine("Number Hills", true),
     ]),
   );
   const silentMp3Base64 =

@@ -2,6 +2,8 @@ import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, integer, json, boolean, index } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import type { Countables } from "./countables";
+import { PLAY_SIGNAL_TYPES } from "./play";
 
 export const users = pgTable("users", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -483,6 +485,7 @@ export type LessonInstanceAssessment = {
     // For AI-powered semantic validation (open-ended questions)
     answerCriteria?: string; // e.g., "any word that starts with the letter C"
     useAIValidation?: boolean; // If true, use AI to validate instead of exact match
+    countables?: Countables; // Objects to touch and count for a small sum
   }>;
 };
 
@@ -2130,6 +2133,7 @@ const dispositionSignalSchema = z.object({
     "HELP_SEEKING",
     "CREATE_ACTION",
     "RETURN_AFTER_SKIP",
+    ...PLAY_SIGNAL_TYPES,
   ]),
   data: z.object({
     subject: z.string().optional(),
@@ -2190,6 +2194,11 @@ export type DailyQueueItem = {
   lessonInstanceId?: string;
   completedAt?: string;
   order: number;
+  // The child went further in a place on their own (racing ahead). Left out of short
+  // day counts, so it never pushes another place's item off Today.
+  chosenByChild?: boolean;
+  // Who opened the lesson. "parent" when a parent was viewing as the child.
+  startedBy?: "child" | "parent";
 };
 
 // Daily queue table - stores generated daily learning plans
@@ -2229,10 +2238,10 @@ export type InsertDailyQueue = typeof dailyQueues.$inferInsert;
 // These are derived from data the app already records (lesson_attempts,
 // child_skill_progress, learning_signals, daily_queues, lesson_instances).
 
-// The five kinds of change the engine can make. Each kind maps to exactly one
+// The six kinds of change the engine can make. Each kind maps to exactly one
 // state field, so "at most one change per kind per day" is also "at most one
 // change per field per day".
-export const PATH_CHANGE_KINDS = ["PACE", "ACCURACY", "MODALITY", "INTEREST", "SUPPORT"] as const;
+export const PATH_CHANGE_KINDS = ["PACE", "ACCURACY", "MODALITY", "INTEREST", "SUPPORT", "MOTIVATION"] as const;
 export type PathChangeKind = (typeof PATH_CHANGE_KINDS)[number];
 
 // What a change traces back to. source is the data table/feed it came from
@@ -2244,9 +2253,11 @@ export type PathChangeSignal = { source: string; detail: string };
 // The actual state delta a change applied. field is the state column it
 // touched; from/to are the values before/after. Undo restores `from`.
 export type PathChangeDelta = {
-  field: "difficultyNudge" | "supportLevel" | "preferredModality" | "subjectOrderBias" | "dayLength";
+  field: "difficultyNudge" | "supportLevel" | "preferredModality" | "subjectOrderBias" | "dayLength" | "motivationStyle";
   from: unknown;
   to: unknown;
+  // When a parent undid it (ISO time), so the same change is not made again right away.
+  undoneAt?: string;
 };
 
 export const DAY_LENGTHS = ["short", "normal", "stretch"] as const;
@@ -2254,6 +2265,8 @@ export type DayLength = (typeof DAY_LENGTHS)[number];
 
 export const PREFERRED_MODALITIES = ["tap", "picture", "audio", "story"] as const;
 export type PreferredModality = (typeof PREFERRED_MODALITIES)[number];
+
+export type PlacedTreasure = { id: string; x?: number; y?: number };
 
 // Current adaptation dials for a child. One row per child (unique childId).
 // Absent row == all defaults == "no adaptation applied yet".
@@ -2272,6 +2285,12 @@ export const childAdaptationState = pgTable("child_adaptation_state", {
   dayLength: text("day_length").notNull().default("normal"), // short | normal | stretch
   // Parent lock: when true, the engine makes no automatic changes.
   pinned: boolean("pinned").notNull().default(false),
+  // What this child lights up for. null while still learning.
+  motivationStyle: text("motivation_style"), // challenge | rewards | calm | null
+  // The parent's setting. Always wins over motivationStyle.
+  competitionLevel: text("competition_level").notNull().default("low"), // off | low | high
+  // Treasures the child put on the island. x and y are percent of the scene.
+  placedTreasures: json("placed_treasures").$type<PlacedTreasure[]>().notNull().default(sql`'[]'::json`),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
@@ -2282,7 +2301,7 @@ export const pathChanges = pgTable("path_changes", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
   childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
   createdAt: timestamp("created_at").notNull().defaultNow(),
-  kind: text("kind").notNull(), // PACE | ACCURACY | MODALITY | INTEREST | SUPPORT
+  kind: text("kind").notNull(), // PACE | ACCURACY | MODALITY | INTEREST | SUPPORT | MOTIVATION
   summary: text("summary").notNull(), // plain parent words, no jargon
   signals: json("signals").$type<PathChangeSignal[]>().notNull().default(sql`'[]'::json`),
   change: json("change").$type<PathChangeDelta>().notNull(),

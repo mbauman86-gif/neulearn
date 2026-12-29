@@ -26,8 +26,9 @@ import {
   type AvatarTraits, defaultAvatarTraits,
   type AiTeacherSession, type AiTeacherMessage,
   type ParentProfile, type CommunityGroup, type GroupMembership, type GroupPost, type PostReply, type ParentConnection, type ParentMessage,
-  type DailyQueue, type DailyQueueItem
+  type DailyQueue, type DailyQueueItem, type PlacedTreasure
 } from "@shared/schema";
+import { repairLessonGoal } from "@shared/lessonGoal";
 import { eq, and, gte, lte, desc, asc, inArray, sql, or, ne } from "drizzle-orm";
 
 export interface IStorage {
@@ -1862,6 +1863,8 @@ export class DbStorage implements IStorage {
       faithIntegration: data.faithIntegration ?? {},
       kind: data.kind ?? "PRACTICE",
       date: data.date,
+      // Set here, not by the database, so it compares with the app's other times.
+      createdAt: new Date(),
     }).returning();
     return instance;
   }
@@ -2950,7 +2953,7 @@ export class DbStorage implements IStorage {
         currentLesson = {
           id: lesson.id,
           title: lesson.title,
-          goal: lesson.goal,
+          goal: repairLessonGoal(lesson.goal, lesson.objective),
           objective: lesson.objective,
           subject: lesson.subject,
           targetSkillName: lesson.targetSkillName,
@@ -4810,6 +4813,8 @@ export class DbStorage implements IStorage {
     subjectOrderBias?: string[];
     dayLength?: string;
     pinned?: boolean;
+    motivationStyle?: string | null;
+    competitionLevel?: string;
   }): Promise<ChildAdaptationState> {
     const existing = await this.getChildAdaptationState(childId);
     if (existing) {
@@ -4848,17 +4853,167 @@ export class DbStorage implements IStorage {
     signals: PathChangeSignal[];
     change: PathChangeDelta;
   }): Promise<PathChange> {
-    const [row] = await db.insert(pathChanges).values(data).returning();
+    const [row] = await db.insert(pathChanges).values({ ...data, createdAt: new Date() }).returning();
     return row;
   }
 
   async markPathChangeUndone(id: string): Promise<PathChange | undefined> {
+    const existing = await this.getPathChangeById(id);
+    if (!existing) return undefined;
     const [row] = await db
       .update(pathChanges)
-      .set({ undone: true })
+      .set({ undone: true, change: { ...existing.change, undoneAt: new Date().toISOString() } })
       .where(eq(pathChanges.id, id))
       .returning();
     return row;
+  }
+
+  // ============================================
+  // KID PLAY, island growth, treasures and challenge reads
+  // ============================================
+
+  async countFinishedLessons(childId: string, subject?: string): Promise<number> {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(lessonInstances)
+      .where(and(
+        eq(lessonInstances.childId, childId),
+        eq(lessonInstances.status, "COMPLETED"),
+        ...(subject ? [eq(lessonInstances.subject, subject)] : []),
+      ));
+    return row?.count ?? 0;
+  }
+
+  // Finished lessons per subject: how many, how many since `since`, and when.
+  async getFinishedLessonStats(childId: string, since: Date): Promise<Array<{
+    subject: string;
+    total: number;
+    recent: number;
+    firstFinishedAt: Date;
+    lastFinishedAt: Date;
+  }>> {
+    const finishedAt = sql`coalesce(${lessonInstances.completedAt}, ${lessonInstances.date}::timestamp)`;
+    const rows = await db
+      .select({
+        subject: lessonInstances.subject,
+        total: sql<number>`count(*)::int`,
+        recent: sql<number>`(count(*) filter (where ${finishedAt} >= ${since.toISOString()}::timestamp))::int`,
+        first: sql<string>`to_char(min(${finishedAt}), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+        last: sql<string>`to_char(max(${finishedAt}), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+      })
+      .from(lessonInstances)
+      .where(and(eq(lessonInstances.childId, childId), eq(lessonInstances.status, "COMPLETED")))
+      .groupBy(lessonInstances.subject);
+    return rows.map((r) => ({
+      subject: r.subject,
+      total: r.total,
+      recent: r.recent,
+      firstFinishedAt: new Date(r.first),
+      lastFinishedAt: new Date(r.last),
+    }));
+  }
+
+  // Finished lessons the child really worked in: at least 2 questions answered, or every
+  // question when the lesson has fewer. Typed questions without options never show on the
+  // kid path, so they do not count toward "every question".
+  async getEffortLessonIds(childId: string): Promise<string[]> {
+    const answered = sql`(
+      select count(distinct a.question_id) from ${lessonAttempts} a
+      where a.lesson_instance_id = ${lessonInstances.id}
+        and coalesce(a.misconception_tag, '') <> 'skipped_for_parent'
+    )`;
+    const answerable = sql`(
+      select count(*) from json_array_elements(${lessonInstances.assessment} -> 'questions') q
+      where q ->> 'type' <> 'text' or json_typeof(q -> 'options') = 'array'
+    )`;
+    const rows = await db
+      .select({ id: lessonInstances.id })
+      .from(lessonInstances)
+      .where(and(
+        eq(lessonInstances.childId, childId),
+        eq(lessonInstances.status, "COMPLETED"),
+        sql`${answered} >= least(2, greatest(1, ${answerable}))`,
+      ));
+    return rows.map((r) => r.id);
+  }
+
+  async getRecentFinishedLessons(childId: string, limit: number): Promise<LessonInstance[]> {
+    return await db
+      .select()
+      .from(lessonInstances)
+      .where(and(eq(lessonInstances.childId, childId), eq(lessonInstances.status, "COMPLETED")))
+      .orderBy(desc(lessonInstances.completedAt))
+      .limit(limit);
+  }
+
+  async getLearningSignalsByType(childId: string, signalType: string): Promise<LearningSignal[]> {
+    return await db
+      .select()
+      .from(learningSignals)
+      .where(and(eq(learningSignals.childId, childId), eq(learningSignals.signalType, signalType)))
+      .orderBy(asc(learningSignals.createdAt));
+  }
+
+  async getLearningSignalById(id: string): Promise<LearningSignal | undefined> {
+    const [row] = await db.select().from(learningSignals).where(eq(learningSignals.id, id));
+    return row;
+  }
+
+  // Close an open challenge round. Returns undefined when it was already finished, so a
+  // double tap can never score a round twice.
+  async finishChallengeRound(id: string, data: LearningSignal["data"]): Promise<LearningSignal | undefined> {
+    const [row] = await db
+      .update(learningSignals)
+      .set({ data })
+      .where(and(eq(learningSignals.id, id), sql`${learningSignals.data} ->> 'status' = 'OPEN'`))
+      .returning();
+    return row;
+  }
+
+  // Change the items of one queue under a row lock, starting from what is stored right
+  // now. Building a lesson takes a moment, and another tap may have changed the queue.
+  async editDailyQueueItems(
+    id: string,
+    edit: (items: DailyQueueItem[]) => DailyQueueItem[],
+  ): Promise<DailyQueue | undefined> {
+    return await db.transaction(async (tx) => {
+      const [queue] = await tx.select().from(dailyQueues).where(eq(dailyQueues.id, id)).for("update");
+      if (!queue) return undefined;
+      const items = edit(queue.items);
+      const [updated] = await tx
+        .update(dailyQueues)
+        .set({
+          items,
+          totalItems: items.length,
+          completedItems: items.filter((it) => it.status === "COMPLETED").length,
+          status: "IN_PROGRESS",
+          startedAt: queue.startedAt ?? new Date(),
+        })
+        .where(eq(dailyQueues.id, id))
+        .returning();
+      return updated;
+    });
+  }
+
+  // Same idea for placed treasures: two quick taps must not lose one another.
+  async editPlacedTreasures(
+    childId: string,
+    edit: (placed: PlacedTreasure[]) => PlacedTreasure[],
+  ): Promise<PlacedTreasure[]> {
+    return await db.transaction(async (tx) => {
+      await tx.insert(childAdaptationState).values({ childId }).onConflictDoNothing();
+      const [state] = await tx
+        .select()
+        .from(childAdaptationState)
+        .where(eq(childAdaptationState.childId, childId))
+        .for("update");
+      const placed = edit(state.placedTreasures ?? []);
+      await tx
+        .update(childAdaptationState)
+        .set({ placedTreasures: placed, updatedAt: new Date() })
+        .where(eq(childAdaptationState.childId, childId));
+      return placed;
+    });
   }
 }
 

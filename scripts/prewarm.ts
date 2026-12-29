@@ -3,7 +3,7 @@
  *   npx tsx scripts/prewarm.ts
  *
  * Synthesizes TTS + Whisper word-timestamps for the core child-path narration
- * strings (login, PIN, greetings, Today cards, fallback/error copy) AND every V2
+ * strings (COMMON_CHILD_LINES in client/src/lib/childCopy.ts) AND every V2
  * reading template passage, then stores them in lesson_audio_cache. Idempotent
  * (skips hits).
  *
@@ -17,6 +17,7 @@ import { db } from "../server/db";
 import { lessonAudioCache } from "../shared/schema";
 import { eq } from "drizzle-orm";
 import { collectV2PrewarmTexts } from "../server/seedReadingTemplatesV2";
+import { COMMON_CHILD_LINES } from "../client/src/lib/childCopy";
 
 const openaiDirect = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
@@ -28,38 +29,11 @@ function hasLiveOpenAiKey(): boolean {
   return key.startsWith("sk-");
 }
 
-// Core child-path narration strings. These are the lines a pre-reader hears on
-// every run (login, PIN, greetings, Today cards, and the gentle fallback copy
-// shown when something goes wrong). Keep in sync with the child shell + Today UI.
-function collectCoreChildPathTexts(): string[] {
-  return [
-    // Login (tap-avatar)
-    "Tap your picture",
-    "Tap your picture to begin",
-    // PIN pad
-    "Now tap your secret numbers",
-    "Type your 4 number code",
-    "Oops, that is not quite right. Try your numbers again.",
-    // Time-of-day greetings
-    "Good morning! Are you ready to learn?",
-    "Good afternoon! Let's have some fun learning.",
-    "Good evening! Let's learn something before bedtime.",
-    // Today screen
-    "Here is what we can do today. Tap a card to start.",
-    "Great job! You finished this one.",
-    "Tap the speaker to hear it again.",
-    // Gentle fallback / error copy (dead-tap guard, P0-1)
-    "Oops! Let's try that again in a moment.",
-    "Something went wrong, but it is not your fault. Let's try again.",
-    "We are getting your lesson ready. One moment please!",
-  ];
-}
-
 // Deduplicate while preserving order so the same string is never synthesized twice.
 function collectAllPrewarmTexts(): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
-  for (const text of [...collectCoreChildPathTexts(), ...collectV2PrewarmTexts()]) {
+  for (const text of [...COMMON_CHILD_LINES, ...collectV2PrewarmTexts()]) {
     const key = text.trim();
     if (key && !seen.has(key)) {
       seen.add(key);

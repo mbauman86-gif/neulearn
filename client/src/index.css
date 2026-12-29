@@ -554,3 +554,41 @@
 .dark.dyslexia-mode .bg-card {
   background-color: hsl(185 40% 8%);
 }
+
+/* Kid play screens (login, island, lesson, challenge). */
+.kp-root {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  user-select: none;
+}
+
+/* SVG parts turn and grow from their own middle or foot, not from the canvas corner. */
+.kp-root svg .kp-from-foot { transform-box: fill-box; transform-origin: 50% 100%; }
+.kp-root svg .kp-from-middle { transform-box: fill-box; transform-origin: 50% 50%; }
+
+/* A cream edge, so Ari stands out from any ground he stands on. */
+.kp-sticker {
+  filter: drop-shadow(3px 0 0 theme("colors.kp-cream")) drop-shadow(-3px 0 0 theme("colors.kp-cream"))
+    drop-shadow(0 3px 0 theme("colors.kp-cream")) drop-shadow(0 -3px 0 theme("colors.kp-cream"));
+}
+
+.kp-root button:focus-visible {
+  outline: 4px solid theme("colors.kp-ink");
+  outline-offset: 3px;
+}
+
+/* Reduced motion: nothing flies or bounces. Things fade in and rest in their final place. */
+@media (prefers-reduced-motion: reduce) {
+  .kp-root *,
+  .kp-root *::before,
+  .kp-root *::after {
+    animation-name: none !important;
+    transition-property: opacity, background-color, border-color !important;
+  }
+  .kp-root .animate-kp-fade,
+  .kp-root .animate-kp-pop,
+  .kp-root .animate-kp-grow {
+    animation-name: kp-fade !important;
+    animation-duration: 0.5s !important;
+  }
+}

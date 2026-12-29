@@ -1,0 +1,137 @@
+/**
+ * IslandHome: the island plus its few controls. Ari and what he is saying at the top,
+ * then Help, the treasure chest, the challenge flag and Rest along the beach.
+ *
+ * Presentational. TodayPage (and the preview page) own data and handlers.
+ */
+import type { ReactNode } from "react";
+import { Bell, BellOff, Hand, Moon } from "lucide-react";
+import type { PlayEffects } from "@shared/play";
+import type { NewTreasure } from "@shared/treasures";
+import { AriCub } from "../primitives/AriCub";
+import { FaithLensButton, type FaithLensContent } from "../primitives/FaithLensButton";
+import { KidButton } from "../primitives/KidButton";
+import { ChestArt, FlagArt, TreasureArt } from "../art/TreasureArt";
+import { IslandScene, type IslandSceneProps } from "./IslandScene";
+
+/** What Help is pointing at while Ari explains it. */
+export type HelpTarget = "signs" | "gates" | "chest" | "flag" | null;
+
+export interface IslandHomeProps {
+  readonly scene: IslandSceneProps;
+  /** What Ari says now. Shown for the grown up; always spoken too. */
+  readonly line: string;
+  readonly isTalking: boolean;
+  readonly effectsMuted: boolean;
+  readonly flag: PlayEffects["flag"];
+  readonly peek: NewTreasure | null;
+  readonly helpTarget: HelpTarget;
+  /** Null hides the lens (Values Only). */
+  readonly faithLens: FaithLensContent | null;
+  readonly onOpenLens?: () => void;
+  readonly onHearAgain: () => void;
+  readonly onToggleEffects: () => void;
+  readonly onHelp: () => void;
+  readonly onRest: () => void;
+  readonly onChest: () => void;
+  readonly onFlag: () => void;
+  readonly children?: ReactNode;
+}
+
+const FLAG_SIZE: Record<PlayEffects["flag"], string> = {
+  hidden: "",
+  quiet: "w-16 h-16 opacity-80",
+  normal: "w-[84px] h-[84px]",
+  glowing: "w-[88px] h-[88px]",
+  "big-glowing": "w-[104px] h-[104px]",
+};
+
+const Glow = ({ show }: { show: boolean }) =>
+  show ? <span className="absolute -inset-2 rounded-full bg-kp-sun-light animate-kp-glow" aria-hidden /> : null;
+
+export function IslandHome(props: IslandHomeProps) {
+  const { scene, line, isTalking, effectsMuted, flag, peek, helpTarget, faithLens } = props;
+  const glowing = flag === "glowing" || flag === "big-glowing";
+
+  return (
+    <div className="kp-root fixed inset-0 overflow-hidden font-kp text-kp-ink" data-testid="v2-today-cub">
+      <IslandScene {...scene} />
+
+      <header className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-3 sm:px-4 max-sm:bg-kp-sky max-sm:rounded-b-[28px] max-sm:shadow-md pointer-events-none">
+        <div className="flex min-w-0 items-center gap-2 pointer-events-auto">
+          <button
+            type="button"
+            onClick={props.onHearAgain}
+            aria-label="Hear Ari again"
+            className="shrink-0 w-[72px] h-[72px] rounded-full bg-kp-cream border-b-[6px] border-kp-sun-deep p-1 shadow-md transition-transform active:translate-y-1"
+            data-testid="v2-ari-speak"
+          >
+            <AriCub headOnly mood={isTalking ? "talk" : "idle"} className="w-full h-full" />
+          </button>
+          <p
+            className="hidden sm:block max-w-[300px] rounded-[24px] rounded-bl-md bg-kp-cream px-4 py-2 text-[20px] font-extrabold leading-tight shadow-md"
+            data-testid="v2-ari-line"
+          >
+            {line}
+          </p>
+        </div>
+        <div className="flex items-center gap-3 pointer-events-auto">
+          {faithLens && <FaithLensButton content={faithLens} mode="subtle" size="kid" onOpen={props.onOpenLens} />}
+          <KidButton
+            label={effectsMuted ? "Turn sounds on" : "Make sounds quiet"}
+            aria-pressed={effectsMuted}
+            onClick={props.onToggleEffects}
+            data-testid="v2-effects-toggle"
+          >
+            {effectsMuted ? <BellOff size={32} strokeWidth={2.6} aria-hidden /> : <Bell size={32} strokeWidth={2.6} aria-hidden />}
+          </KidButton>
+        </div>
+      </header>
+
+      <footer className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:px-4 max-sm:bg-kp-sand max-sm:rounded-t-[28px] max-sm:shadow-[0_-4px_12px_rgba(43,33,64,0.18)] pointer-events-none">
+        <KidButton label="Help" tone="sun" size="large" onClick={props.onHelp} className="pointer-events-auto" data-testid="v2-stuck-button">
+          <Hand size={36} strokeWidth={2.4} aria-hidden />
+        </KidButton>
+        <div className="flex items-end gap-4 sm:gap-10 pointer-events-auto">
+          <button
+            type="button"
+            onClick={props.onChest}
+            aria-label="My treasures"
+            className="relative w-[84px] h-[80px] sm:w-[104px] sm:h-[94px] transition-transform active:translate-y-1"
+            data-testid="v2-treasure-chest-button"
+          >
+            <Glow show={helpTarget === "chest"} />
+            <ChestArt className="relative w-full h-full" />
+            {peek && (
+              <span
+                className="absolute -top-14 -left-9 w-16 h-16 rounded-full bg-kp-cream p-2.5 shadow-md animate-kp-bob"
+                aria-hidden
+                data-testid="v2-treasure-peek"
+              >
+                <TreasureArt id={peek.id} />
+              </span>
+            )}
+          </button>
+          {flag !== "hidden" && (
+            <button
+              type="button"
+              onClick={props.onFlag}
+              aria-label="Star game: beat your best"
+              className={`relative transition-transform active:translate-y-1 ${FLAG_SIZE[flag]}`}
+              data-testid="v2-challenge-flag"
+              data-flag={flag}
+            >
+              <Glow show={glowing || helpTarget === "flag"} />
+              <FlagArt className="relative w-full h-full" />
+            </button>
+          )}
+        </div>
+        <KidButton label="Rest" tone="berry" size="large" onClick={props.onRest} className="pointer-events-auto" data-testid="v2-break-button">
+          <Moon size={36} strokeWidth={2.4} aria-hidden />
+        </KidButton>
+      </footer>
+
+      {props.children}
+    </div>
+  );
+}

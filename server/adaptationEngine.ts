@@ -1,7 +1,9 @@
 import { storage } from "./storage";
-import { generateDailyQueue, reconcileTodayQueueWithAdaptation } from "./dailyQueueEngine";
+import { generateDailyQueue, reconcileTodayQueueWithAdaptation, type AdaptableItem } from "./dailyQueueEngine";
 import { adaptiveEngine } from "./adaptiveEngine";
 import { fallbackCheckForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
+import { childOpenedLessons, readMotivation, MOTIVATION_WINDOW_DAYS, type MotivationRead } from "./motivation";
+import { playEffects, PLAY_SIGNAL_TYPES, type CompetitionLevel, type MotivationStyle } from "@shared/play";
 import type {
   ChildAdaptationState,
   PathChange,
@@ -18,8 +20,8 @@ import type {
 // ============================================
 // VISIBLE ADAPTING ENGINE (v1-plan.md "What adapts means in v1")
 // ============================================
-// Reads data the app already records over the last 7 days, derives four kinds
-// of signal (pace, accuracy, modality, interest), and turns a small set of
+// Reads data the app already records over the last 7 days, derives five kinds
+// of signal (pace, accuracy, modality, interest, motivation), and turns a small set of
 // dials (child_adaptation_state). Every change is logged as a path_change with
 // a plain-words parent summary and the exact signals behind it.
 //
@@ -57,6 +59,9 @@ export const DEFAULT_ADAPTATION_STATE = {
   subjectOrderBias: [] as string[],
   dayLength: "normal" as string,
   pinned: false,
+  motivationStyle: null as MotivationStyle | null,
+  // The parent's own setting. Shown with the dials, never changed by the engine.
+  competitionLevel: "low" as CompetitionLevel,
 };
 
 export type AdaptationStateShape = typeof DEFAULT_ADAPTATION_STATE;
@@ -230,17 +235,19 @@ export function deriveSignals(args: {
     (s) => s.signalType === "NARRATION_REQUEST" && (s.data as any)?.mode === "replay",
   ).length;
 
-  // Interest: first non-devotional card picked each day, and skips.
+  // Interest: the first lesson the child really opened each day, and skips.
   const firstPickCounts: Record<string, number> = {};
   const skipCounts: Record<string, number> = {};
+  const pickedDays = new Set<string>();
+  for (const inst of childOpenedLessons(instances, queues)) {
+    if (pickedDays.has(inst.date)) continue;
+    pickedDays.add(inst.date);
+    firstPickCounts[inst.subject] = (firstPickCounts[inst.subject] || 0) + 1;
+  }
   for (const q of queues) {
-    const items = [...(q.items ?? [])].sort((a, b) => a.order - b.order);
-    const firstSubjectItem = items.find((it) => it.type !== "DEVOTIONAL" && it.subject);
-    if (firstSubjectItem?.subject) {
-      firstPickCounts[firstSubjectItem.subject] = (firstPickCounts[firstSubjectItem.subject] || 0) + 1;
-    }
-    for (const it of items) {
-      if (it.status === "SKIPPED" && it.subject) {
+    for (const it of (q.items ?? []) as AdaptableItem[]) {
+      // An item a short day set aside was not skipped by the child.
+      if (it.status === "SKIPPED" && it.subject && !it.heldByShort) {
         skipCounts[it.subject] = (skipCounts[it.subject] || 0) + 1;
       }
     }
@@ -279,6 +286,18 @@ export function deriveSignals(args: {
   };
 }
 
+// Every line here stays true at any competition setting that lets the style show.
+function motivationSummary(name: string, style: MotivationRead["style"]): string {
+  switch (style) {
+    case "challenge":
+      return `${name} lights up with challenges, so Ari offers them more often.`;
+    case "rewards":
+      return `${name} lights up with treasures, so the treasure chest opens bigger and home shows a peek at the next one.`;
+    case "calm":
+      return `${name} loves calm exploring, so treasure surprises are softer and gentler now.`;
+  }
+}
+
 // A single decided change, before it is written.
 type Decision = {
   kind: PathChangeKind;
@@ -308,6 +327,8 @@ export class AdaptationEngine {
       subjectOrderBias: row.subjectOrderBias ?? [],
       dayLength: row.dayLength,
       pinned: row.pinned,
+      motivationStyle: (row.motivationStyle as MotivationStyle | null) ?? null,
+      competitionLevel: row.competitionLevel as CompetitionLevel,
     };
   }
 
@@ -337,14 +358,19 @@ export class AdaptationEngine {
 
     const d = deriveSignals({ attempts, instances, signals, queues, skillProgress, enabledSubjects });
 
-    // Not enough data -> write nothing.
-    if (d.totalFirstTry < MIN_FIRST_TRY_ATTEMPTS && signals.length < 3) {
+    const existing = await storage.getPathChanges(childId);
+    const motivation = await this.decideMotivation(childId, child.name, state, existing);
+
+    // Not enough lesson data -> change nothing about the lessons. Chest and challenge
+    // taps on home say nothing about how lessons are going, so they do not count.
+    const lessonSignals = signals.filter((s) => !(PLAY_SIGNAL_TYPES as readonly string[]).includes(s.signalType));
+    if (d.totalFirstTry < MIN_FIRST_TRY_ATTEMPTS && lessonSignals.length < 3) {
+      if (motivation) await this.applyDecisions(childId, [motivation]);
       return;
     }
 
     // Which kinds were already changed today? Enforce one change per kind per day.
     const today = toDateStr(new Date());
-    const existing = await storage.getPathChanges(childId);
     const changedTodayKinds = new Set<string>(
       existing
         .filter((c) => toDateStr(new Date(c.createdAt)) === today)
@@ -352,7 +378,7 @@ export class AdaptationEngine {
     );
 
     const childName = child.name;
-    const decisions: Decision[] = [];
+    const decisions: Decision[] = motivation ? [motivation] : [];
 
     // ---- ACCURACY -> difficultyNudge ----
     if (!changedTodayKinds.has("ACCURACY")) {
@@ -540,7 +566,7 @@ export class AdaptationEngine {
             .filter(([, c]) => c >= 2)
             .map(([s]) => humanizeSubject(s));
           const signalsList: PathChangeSignal[] = [
-            { source: "daily_queues", detail: `${humanizeSubject(favorite)} picked first ${favCount} times` },
+            { source: "lesson_instances", detail: `opened ${humanizeSubject(favorite)} first on ${favCount} days` },
           ];
           if (skippedNote.length > 0) {
             signalsList.push({ source: "daily_queues", detail: `skipped ${skippedNote.join(", ")}` });
@@ -557,6 +583,56 @@ export class AdaptationEngine {
       }
     }
 
+    await this.applyDecisions(childId, decisions);
+  }
+
+  // MOTIVATION -> motivationStyle, on its own. Also run right after a challenge or a
+  // treasure moment on home, which is between sessions too.
+  async recomputeMotivation(childId: string): Promise<void> {
+    const child = await storage.getChildById(childId);
+    if (!child) return;
+    const state = await this.loadState(childId);
+    if (state.pinned) return;
+    const decision = await this.decideMotivation(childId, child.name, state, await storage.getPathChanges(childId));
+    if (decision) await this.applyDecisions(childId, [decision]);
+  }
+
+  private async decideMotivation(
+    childId: string,
+    childName: string,
+    state: AdaptationStateShape,
+    changes: PathChange[],
+  ): Promise<Decision | null> {
+    const own = changes.filter((c) => c.kind === "MOTIVATION");
+    const today = toDateStr(new Date());
+    if (own.some((c) => toDateStr(new Date(c.createdAt)) === today)) return null;
+
+    const since = dateNDaysAgo(MOTIVATION_WINDOW_DAYS);
+    const [signals, instances, queues] = await Promise.all([
+      storage.getLearningSignalsForChildSince(childId, since),
+      storage.getLessonInstancesForChildSinceDate(childId, toDateStr(since)),
+      storage.getDailyQueuesForChildSinceDate(childId, toDateStr(since)),
+    ]);
+    const read = readMotivation(signals, childOpenedLessons(instances, queues), state.motivationStyle);
+    if (!read || read.style === state.motivationStyle) return null;
+
+    // A parent who undid this style gets their way for as long as the window lasts.
+    const undone = own.some(
+      (c) => c.undone && c.change.to === read.style && c.change.undoneAt && new Date(c.change.undoneAt) >= since,
+    );
+    if (undone) return null;
+
+    return {
+      kind: "MOTIVATION",
+      field: "motivationStyle",
+      from: state.motivationStyle,
+      to: read.style,
+      summary: motivationSummary(childName, read.style),
+      signals: read.reasons,
+    };
+  }
+
+  private async applyDecisions(childId: string, decisions: Decision[]): Promise<void> {
     if (decisions.length === 0) return;
 
     // Honesty guard at record time: never log a change whose effect cannot be
@@ -606,6 +682,8 @@ export class AdaptationEngine {
   //     base for some enabled subject, and that level yields different questions (a
   //     nudge clamped at easy/hard changes nothing, so it is not observable).
   //   - subjectOrderBias: a non-empty order actually reorders Today.
+  //   - motivationStyle: with the parent's competition setting as it is now, the style
+  //     changes the flag, the offers or the treasure reveal the child gets.
   // Used both to hide parent-card lines whose effect is not applied and to refuse
   // to record a change whose effect cannot be applied in the first place.
   private async effectObservable(
@@ -629,6 +707,18 @@ export class AdaptationEngine {
         return typeof value === "string" && OBSERVABLE_MODALITIES.has(value);
       case "subjectOrderBias":
         return Array.isArray(value) && value.length > 0;
+      case "motivationStyle": {
+        if (!value) return false;
+        const [{ competitionLevel }, finished] = await Promise.all([
+          this.loadState(childId),
+          storage.countFinishedLessons(childId),
+        ]);
+        const ready = finished > 0;
+        return !sameValue(
+          playEffects(competitionLevel, value as MotivationStyle, ready),
+          playEffects(competitionLevel, null, ready),
+        );
+      }
       case "difficultyNudge": {
         if (typeof value !== "number" || value === 0) return false;
         const child = await storage.getChildById(childId);
@@ -661,7 +751,7 @@ export class AdaptationEngine {
       const today = toDateStr(new Date());
       const stored = await storage.getDailyQueue(childId, today);
       if (stored) {
-        const items = ((stored.items ?? []) as Array<{ type: string; status: string; heldByShort?: boolean }>);
+        const items = (stored.items ?? []) as AdaptableItem[];
         const shown = items.filter((it) => it.status !== "SKIPPED" || !it.heldByShort);
         if (change.to === "stretch" && !shown.some((it) => it.type === "STRETCH")) return false;
         if (change.to === "short") {
@@ -669,7 +759,7 @@ export class AdaptationEngine {
           const shortQueue = await generateDailyQueue(childId, today, { dayLengthOverride: "short" });
           const normalQueue = await generateDailyQueue(childId, today, { dayLengthOverride: "normal" });
           // Either items were set aside today, or today's queue is already short sized.
-          const shownLearning = shown.filter((it) => it.type !== "DEVOTIONAL").length;
+          const shownLearning = shown.filter((it) => it.type !== "DEVOTIONAL" && !it.chosenByChild).length;
           if (heldCount === 0 && !(normalQueue.length > shortQueue.length && shownLearning <= shortQueue.filter((it) => it.type !== "DEVOTIONAL").length)) return false;
         }
       }

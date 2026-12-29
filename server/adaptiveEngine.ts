@@ -15,6 +15,7 @@ import {
 } from "@shared/schema";
 import { z } from "zod";
 import { fallbackCheckForDifficulty, pickBankTierForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
+import { buildLessonGoal, collapseDoubledLearn } from "@shared/lessonGoal";
 
 // Using Replit's AI Integrations service for OpenAI-compatible API access
 const openai = new OpenAI({
@@ -255,6 +256,7 @@ export class AdaptiveEngine {
       faithMode: settings.faithMode,
       sessionLength: parentConfig.sessionLengthMinutes || settings.sessionLengthMinutes || 10,
       template: undefined, // Parent lessons don't use templates
+      questionSet: await storage.countFinishedLessons(childId, subject),
     });
     
     // Map the new schema to storage format
@@ -287,7 +289,7 @@ export class AdaptiveEngine {
       modeUsed: mode,
       subject,
       title: lessonContent.title,
-      goal: lessonContent.goal,
+      goal: collapseDoubledLearn(lessonContent.goal),
       objective,
       targetSkillName,
       steps,
@@ -384,6 +386,7 @@ export class AdaptiveEngine {
       sessionLength: settings.sessionLengthMinutes || 10,
       template,
       learningProfile,
+      questionSet: await storage.countFinishedLessons(childId, chosenSubject),
     });
     
     // Map the new schema to storage format
@@ -438,7 +441,7 @@ export class AdaptiveEngine {
       modeUsed: mode,
       subject: chosenSubject,
       title: lessonContent.title,
-      goal: lessonContent.goal,
+      goal: collapseDoubledLearn(lessonContent.goal),
       objective,
       targetSkillName,
       steps,
@@ -551,6 +554,8 @@ export class AdaptiveEngine {
     faithMode: string;
     sessionLength: number;
     template?: LessonTemplate;
+    // Which built-in question set to use, so repeat lessons stay fresh.
+    questionSet?: number;
     learningProfile?: {
       strengths: string[];
       struggles: string[];
@@ -887,6 +892,7 @@ Remember: A young child is learning this for the first time. Explain it like you
         mode: params.mode,
         faithMode: params.faithMode,
         sessionLength: params.sessionLength,
+        questionSet: params.questionSet,
       },
       params.template,
     );
@@ -977,6 +983,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
       mode: LearningMode;
       faithMode: string;
       sessionLength: number;
+      questionSet?: number;
     },
     template?: LessonTemplate,
   ): AILessonResponse {
@@ -1000,7 +1007,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
               hint: q.hint,
             })),
           }
-        : fallbackCheckForDifficulty(params.subject, params.targetSkillName, params.difficulty);
+        : fallbackCheckForDifficulty(params.subject, params.targetSkillName, params.difficulty, params.questionSet);
 
     // Faith body policy by mode:
     // - VALUES_ONLY: lesson body stays free of explicit scripture/prayer (handled in
@@ -1011,7 +1018,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
 
     return {
       title: `${params.subject} Fun: ${params.targetSkillName}`,
-      goal: `Today you will learn ${params.objective.toLowerCase()}.`,
+      goal: buildLessonGoal(params.objective),
       teach: fallbackTeach,
       do: this.getFallbackDoSteps(params.subject, params.childName, params.difficulty),
       check: fallbackCheck,
@@ -1073,6 +1080,29 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
           stepNumber: 3,
           parentInstructions: "Help your child find objects or pictures that start with this letter sound.",
           childTask: "Find 3 things in the room that start with this letter sound. Point to each one and say its name!",
+          duration: 4,
+        },
+      ];
+    } else if (subject === "SCIENCE") {
+      return [
+        {
+          stepNumber: 1,
+          parentInstructions: `Go to a window or step outside with ${childName}. Ask what they notice.`,
+          childTask: "Look around and point to 3 living things. Say the name of each one.",
+          duration: 3,
+        },
+        {
+          stepNumber: 2,
+          parentInstructions: "Give your child a leaf, a stone or another small thing to look at closely.",
+          childTask: "Touch the thing and tell me 2 words for how it feels.",
+          materials: ["1 leaf or small stone"],
+          duration: 3,
+        },
+        {
+          stepNumber: 3,
+          parentInstructions: "Help your child draw what they saw.",
+          childTask: "Draw a picture of 1 thing you saw. Use 2 or more colors.",
+          materials: ["paper", "crayons"],
           duration: 4,
         },
       ];
@@ -1155,6 +1185,32 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
           },
         ],
       };
+    } else if (subject === "SCIENCE") {
+      return {
+        introduction: "You are looking so closely! Let's practice together!",
+        activities: [
+          {
+            activityId: "p1",
+            prompt: "Which one is alive?",
+            interactionType: "tap_choice",
+            options: ["Rock", "Tree", "Chair"],
+            correctAnswer: "Tree",
+            successFeedback: "Yes! A tree is alive. It grows and drinks water!",
+            tryAgainFeedback: "Good try! Living things grow. Which one grows?",
+            hint: "Living things need water and get bigger. Which one does that?",
+          },
+          {
+            activityId: "p2",
+            prompt: "What do your eyes help you do?",
+            interactionType: "tap_choice",
+            options: ["See", "Smell", "Hear"],
+            correctAnswer: "See",
+            successFeedback: "Right! Your eyes help you see the world!",
+            tryAgainFeedback: "Nice effort! Close your eyes, then open them. What changed?",
+            hint: "Close your eyes. What can't you do now?",
+          },
+        ],
+      };
     } else {
       return {
         introduction: "You're learning to be kind! Let's practice making good choices!",
@@ -1218,6 +1274,23 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
             { stepNumber: 4, instruction: "Now blend them together: cuh-aaa-tuh... CAT!", visual: "CAT" },
           ],
           answer: "You read 'cat'! Amazing!",
+        },
+      };
+    } else if (subject === "SCIENCE") {
+      return {
+        text: "Today we're going to explore the world around us! Scientists look closely, ask questions and try things out. You can be a scientist too!",
+        vocabulary: [
+          { term: "Observe", definition: "Look closely and notice things" },
+          { term: "Living", definition: "Something that grows and needs food or water" },
+        ],
+        workedExample: {
+          problem: "Let's find out if a flower is alive!",
+          steps: [
+            { stepNumber: 1, instruction: "First, look closely. A flower starts as a tiny seed", visual: "seed" },
+            { stepNumber: 2, instruction: "Next, think. It drinks water and gets bigger", visual: "water" },
+            { stepNumber: 3, instruction: "Living things grow, so a flower is alive!", visual: "flower" },
+          ],
+          answer: "You found out like a scientist!",
         },
       };
     } else {

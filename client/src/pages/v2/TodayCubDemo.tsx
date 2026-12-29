@@ -1,87 +1,77 @@
 /**
- * TodayCubDemo — preview route for the Cub-register Today screen.
+ * TodayCubDemo — preview route for Ari's Island, mounted at `/v2/preview/today-cub`.
  *
- * Mounted at `/v2/preview/today-cub`. Wires TodayCub up with mock data so we can
- * iterate on visual fidelity before the server-side daily-queue integration lands.
- *
- * No authentication required so it's easy to share for alpha review.
+ * Mock data only, no sign in, so the island can be looked at on any device.
  */
 import { useState } from "react";
-import { TodayCub, DEFAULT_QUEUE_ICONS } from "@/components/v2/TodayCub";
-import { Music, Brush } from "lucide-react";
-import type { TodayQueueItem } from "@/components/v2/TodayCub";
+import { useNarration } from "@/lib/useNarration";
+import { IslandHome } from "@/components/v2/World/IslandHome";
+import type { IslandPlace } from "@/components/v2/World/IslandScene";
+import { flowerSizes } from "@shared/places";
 
-const initialQueue: TodayQueueItem[] = [
+const PLACES: IslandPlace[] = [
   {
-    id: "core-sh-digraph",
-    section: "core",
-    title: "Sounds in words",
-    subtitle: "Listen for /sh/ in real words",
-    minutes: 10,
-    icon: DEFAULT_QUEUE_ICONS.core,
+    subject: "MATH",
+    name: "Number Hills",
+    growth: {
+      flowerSizes: flowerSizes(26),
+      trees: [
+        { skillId: "m1", stage: "fruit" }, { skillId: "m2", stage: "tall" }, { skillId: "m3", stage: "tall" },
+        { skillId: "m4", stage: "young" }, { skillId: "m5", stage: "young" }, { skillId: "m6", stage: "sprout" },
+      ],
+    },
+    items: [
+      { id: "math-1", section: "core", title: "Count to ten", skillName: "Count to 10", subject: "MATH" },
+      { id: "math-2", section: "review", title: "Shapes", skillName: "Shapes", subject: "MATH" },
+    ],
   },
   {
-    id: "review-counting",
-    section: "review",
-    title: "Counting by tens",
-    subtitle: "Quick warm-up — you've got this",
-    minutes: 8,
-    icon: DEFAULT_QUEUE_ICONS.review,
+    subject: "READING",
+    name: "Story Woods",
+    growth: { flowerSizes: flowerSizes(9), trees: [{ skillId: "r1", stage: "tall" }, { skillId: "r2", stage: "young" }, { skillId: "r3", stage: "sprout" }] },
+    items: [{ id: "reading-1", section: "core", title: "Find rhyming words", skillName: "Rhyming Words", subject: "READING" }],
   },
-  {
-    id: "apply-leaves",
-    section: "apply",
-    title: "Take 3 leaves outside",
-    subtitle: "Find the smallest one and bring it back",
-    minutes: 15,
-    icon: DEFAULT_QUEUE_ICONS.apply,
-  },
-  {
-    id: "devotional-wonder",
-    section: "devotional",
-    title: "Today's wonder",
-    subtitle: "A short scripture and a quiet question",
-    minutes: 5,
-    icon: DEFAULT_QUEUE_ICONS.devotional,
-  },
+  { subject: "CHARACTER", name: "Kindness Garden", growth: { flowerSizes: flowerSizes(4), trees: [{ skillId: "c1", stage: "young" }] }, items: [] },
+  { subject: "SCIENCE", name: "Wonder Pond", growth: { flowerSizes: flowerSizes(3), trees: [{ skillId: "s1", stage: "sprout" }] }, items: [] },
 ];
 
 export default function TodayCubDemo() {
-  const [queue, setQueue] = useState(initialQueue);
-  const [later, setLater] = useState([
-    { id: "later-hymn", title: "Morning Hymn", icon: Music },
-    { id: "later-paint", title: "Finger Painting", icon: Brush },
-  ]);
-  const [swapsRemaining, setSwapsRemaining] = useState(3);
+  const { speak, isTalking } = useNarration();
+  const [line, setLine] = useState("Tap a picture to go there.");
+  const say = (text: string) => {
+    setLine(text);
+    speak(text);
+  };
 
   return (
-    <TodayCub
-      childName="Mateo"
-      currencies={{ depth: 12, explore: 5, comeback: 3 }}
-      queue={queue}
-      laterShelf={later}
-      swapsRemaining={swapsRemaining}
-      faithLens={{
-        scripture:
-          "Train up a child in the way he should go; even when he is old he will not depart from it.",
-        tieIn:
-          "Each small step today is a kind of training. The Bible treats learning as a slow, lifelong shape — not a sprint.",
+    <IslandHome
+      scene={{
+        places: PLACES,
+        quietHill: { item: null },
+        treasures: ["kite", "windmill", "rainbow", "boat", "bunny", "fountain"].map((id) => ({ id, sparkles: 0 })),
+        ariItemId: "math-1",
+        ariMood: isTalking ? "talk" : "wave",
+        invitation: null,
+        homecoming: null,
+        opening: null,
+        onOpenItem: () => say("This is a preview."),
+        onHearItem: (item) => say(`${item.title}.`),
+        onOpenGate: () => say("This is a preview."),
+        onQuietHill: () => say("This is a preview."),
       }}
-      faithMode="subtle"
-      onQueueItemClick={(id) => alert(`[demo] open lesson ${id}`)}
-      onSaveForLater={(id) => {
-        const item = queue.find((q) => q.id === id);
-        if (!item) return;
-        setQueue((q) => q.filter((x) => x.id !== id));
-        setLater((l) => [...l, { id: item.id, title: item.title, icon: item.icon }]);
-      }}
-      onLaterItemClick={(id) => alert(`[demo] resume saved item ${id}`)}
-      onSaveNew={() => alert("[demo] open library to add new item")}
-      onStuck={() => alert("[demo] intervention engine kicks in")}
-      onBreak={() => {
-        setSwapsRemaining((n) => Math.max(0, n - 1));
-        alert("[demo] paused; one swap consumed");
-      }}
+      line={line}
+      isTalking={isTalking}
+      effectsMuted={false}
+      flag="normal"
+      peek={null}
+      helpTarget={null}
+      faithLens={null}
+      onHearAgain={() => say(line)}
+      onToggleEffects={() => undefined}
+      onHelp={() => say("Tap a picture to go there.")}
+      onRest={() => say("This is a preview.")}
+      onChest={() => say("This is a preview.")}
+      onFlag={() => say("This is a preview.")}
     />
   );
 }

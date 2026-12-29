@@ -19,6 +19,14 @@ import { requireFlag, isFeatureEnabled } from "./core/safety/flags";
 import { communityRouter } from "./modules/community/routes";
 import { aiTutorRouter } from "./modules/ai-tutor/routes";
 import { authRouter } from "./modules/auth/routes";
+import { worldRouter } from "./modules/world/routes";
+import { withRepairedGoal } from "@shared/lessonGoal";
+import { withCountables } from "@shared/countables";
+import { isTappable, optionAnswerMatches, questionOptions } from "@shared/answerMatch";
+import { PLAY_SIGNAL_TYPES } from "@shared/play";
+import type { NewTreasure } from "@shared/treasures";
+import { playEngine } from "./playEngine";
+import { lessonAccuracy } from "./lessonAccuracy";
 
 // OpenAI client using Replit AI proxy for chat completions
 const openai = new OpenAI({
@@ -131,6 +139,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   
   // Parent + child auth, impersonation, moved to modules/auth (ARCHITECTURE.md §2.2).
   app.use(authRouter);
+
+  // Ari's Island: places, going further, treasures, challenges, parent play summary.
+  app.use(worldRouter);
 
   // Lightweight public feature-flag probe so the client can hide gated surfaces
   // (Community, free-text AI tutor) cleanly instead of firing requests that 403.
@@ -1771,7 +1782,7 @@ CRITICAL REQUIREMENTS:
         status: status as string | undefined,
         subject: subject as string | undefined,
       });
-      res.json(lessons);
+      res.json(lessons.map(withRepairedGoal));
     } catch (error: any) {
       console.error("Error fetching parent lessons:", error);
       res.status(500).json({ error: error.message });
@@ -1825,7 +1836,7 @@ CRITICAL REQUIREMENTS:
       }
       
       const lessons = await storage.getTodaysLessonsForChild(childId);
-      res.json(lessons);
+      res.json(lessons.map(withRepairedGoal));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -1847,7 +1858,7 @@ CRITICAL REQUIREMENTS:
       }
       
       const lessons = await storage.getAllLessonsForChild(childId);
-      res.json(lessons);
+      res.json(lessons.map(withRepairedGoal));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -1878,7 +1889,11 @@ CRITICAL REQUIREMENTS:
       // targets (tap lean). Narration itself is always on, never removed.
       const { adaptationHints } = await import("./adaptationEngine");
       const adaptState = await storage.getChildAdaptationState(lesson.childId);
-      res.json({ ...lesson, adaptation: adaptationHints(adaptState) });
+      const assessment = lesson.assessment && {
+        ...lesson.assessment,
+        questions: lesson.assessment.questions.map(withCountables),
+      };
+      res.json({ ...withRepairedGoal(lesson), assessment, adaptation: adaptationHints(adaptState) });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -2262,8 +2277,16 @@ Does the child's answer meet the criteria?`
         validationMode = 'lenient';
       }
       
-      // Check if this question uses AI validation (open-ended answers)
-      if (question.useAIValidation && question.answerCriteria) {
+      const options = questionOptions(question);
+      if (options.length > 0) {
+        // Tap to answer: the child picked one of the tiles, so only the right tile is
+        // right, on every try. No spelling tolerance and no loosening on retries.
+        isCorrect = optionAnswerMatches(childAnswer, question.correctAnswer, options);
+      } else if (question.type === "number") {
+        // Number tiles: number words are fine, but "10" is never close enough to "1".
+        isCorrect = answersMatch(childAnswer, String(question.correctAnswer));
+      } else if (question.useAIValidation && question.answerCriteria) {
+        // Open-ended typed or spoken answer
         const aiResult = await validateAnswerWithAI(
           question.prompt,
           childAnswer,
@@ -2407,11 +2430,12 @@ Does the child's answer meet the criteria?`
         return res.status(403).json({ error: "Access denied" });
       }
       
-      // Calculate accuracy from attempts
+      // Accuracy is the first try of each question, so retries neither raise nor lower it.
       const attempts = await storage.getAttemptsForLesson(lessonId);
-      const correctAttempts = attempts.filter(a => a.isCorrect).length;
-      const totalQuestions = lesson.assessment?.questions?.length || 1;
-      const accuracy = totalQuestions > 0 ? (correctAttempts / totalQuestions) * 100 : 100;
+      const accuracy = lessonAccuracy(
+        attempts,
+        (lesson.assessment?.questions ?? []).filter(isTappable).map(q => q.questionId),
+      );
       
       const result = await adaptiveEngine.completeLesson(lessonId);
 
@@ -2567,6 +2591,7 @@ Does the child's answer meet the criteria?`
       // Children can manually share completed lessons via the "Share with Buddies" feature.
       
       // Update skill mastery based on lesson performance
+      let lessonSkillId: string | undefined;
       try {
         const { progressionEngine } = await import("./progressionEngine");
         const hintsUsed = attempts.filter(a => a.hint && !a.isCorrect).length;
@@ -2585,6 +2610,7 @@ Does the child's answer meet the criteria?`
             s.name.toLowerCase().replace(/_/g, ' ') === lesson.targetSkillName.toLowerCase().replace(/_/g, ' ')
           );
           
+          lessonSkillId = matchedSkill?.id;
           if (matchedSkill) {
             // contextTag identifies the problem framing this lesson represents. Without
             // varied contexts the kid can't earn promotion past DEVELOPING (mastery-real
@@ -2609,6 +2635,17 @@ Does the child's answer meet the criteria?`
       } catch (masteryError) {
         console.error("Failed to update skill mastery:", masteryError);
       }
+
+      // Treasures this finish earned, for the chest reveal. A lesson that was already
+      // finished earns nothing new.
+      let treasures: NewTreasure[] = [];
+      try {
+        if (lesson.status !== "COMPLETED") {
+          treasures = await playEngine.treasuresFromFinish(lesson, lessonSkillId);
+        }
+      } catch (treasureErr) {
+        console.error("[play] treasures on lesson completion failed:", treasureErr);
+      }
       
       res.json({
         message: "Great job completing your lesson!",
@@ -2621,6 +2658,7 @@ Does the child's answer meet the criteria?`
         progression: result.progression,
         journeyTile: journeyTileResult,
         dailyQueue: dailyQueueResult,
+        treasures,
       });
     } catch (error: any) {
       console.error("Error completing lesson:", error);
@@ -2700,7 +2738,7 @@ Does the child's answer meet the criteria?`
       const skippedLessons = await storage.getSkippedLessonsForChild(childId);
       
       res.json({
-        skippedLessons,
+        skippedLessons: skippedLessons.map(withRepairedGoal),
         count: skippedLessons.length,
       });
     } catch (error: any) {
@@ -3310,6 +3348,11 @@ Does the child's answer meet the criteria?`
         return res.status(400).json({ error: "signalType and data are required" });
       }
 
+      // Challenge, treasure and invitation moments have their own checked routes.
+      if ((PLAY_SIGNAL_TYPES as readonly string[]).includes(signalType)) {
+        return res.status(400).json({ error: "This signal type cannot be recorded here" });
+      }
+
       // Optional, this is the generic signal-writing route the client's Slice 1
       // NarrationProvider (fluency) and any future disposition writers post through.
       // Malformed/unknown channel values are dropped rather than rejected: a bad
@@ -3687,38 +3730,19 @@ Does the child's answer meet the criteria?`
         return res.status(404).json({ error: "Queue item not found" });
       }
 
-      if (item.lessonInstanceId) {
-        return res.json({ lessonInstanceId: item.lessonInstanceId, message: "Resuming existing lesson" });
-      }
-
-      if (!item.skillId || !item.subject) {
+      if (!item.lessonInstanceId && (!item.skillId || !item.subject)) {
         return res.status(400).json({ error: "Item does not have a skill to start" });
       }
 
-      // Generate lesson for this skill
-      const lessonInstance = await adaptiveEngine.buildLessonInstance(
-        queue.childId,
-        item.subject,
-        item.skillId
-      );
-
-      // Link lesson to queue item
-      const updatedItems = queue.items.map(i => {
-        if (i.id === itemId) {
-          return { ...i, lessonInstanceId: lessonInstance.id, status: "IN_PROGRESS" as const };
-        }
-        return i;
-      });
-
-      await storage.updateDailyQueue(queueId, {
-        items: updatedItems,
-        status: "IN_PROGRESS",
-        startedAt: queue.startedAt || new Date(),
-      });
+      const { startQueueItem } = await import("./dailyQueueEngine");
+      const started = await startQueueItem(queueId, itemId, req.session.userId ? "parent" : "child");
+      if (!started) {
+        return res.status(404).json({ error: "Queue item not found" });
+      }
 
       res.json({
-        lessonInstanceId: lessonInstance.id,
-        message: "Lesson created from queue item"
+        lessonInstanceId: started.lessonInstanceId,
+        message: started.resumed ? "Resuming existing lesson" : "Lesson created from queue item"
       });
     } catch (error: any) {
       console.error("Error starting lesson from queue:", error);

@@ -2,6 +2,12 @@
 
 Source of truth for visual language. Generated from `.stitch/BRIEF.md`. Every screen Stitch generates references this document.
 
+> **Kid play note (Dec 2026).** The kid screens (child login, Ari's Island, the kid lesson and the
+> challenge round) use the brighter `kp-*` tokens in `client/src/lib/kpColors.ts` and do celebrate
+> with petals, butterflies and lanterns. For those screens this replaces the muted parchment look and
+> the "no confetti" rule below. Everything else here still holds for them: no comparisons, no shame,
+> no neon. Parent and older child screens keep following this document as written.
+
 ---
 
 ## 1. Brand foundations

@@ -1,16 +1,12 @@
 /**
- * ProgressChip — five-segment progress indicator at the top of every lesson.
- *
- * Shows where the child is in the lesson: Goal → Show → Try → Check → Done.
- * Active segment fills amber with a soft glow; completed segments fill amber solid;
- * future segments are outline-only. Completed segments are tappable to revisit.
- *
- * Per .stitch/DESIGN.md §7.4.
+ * ProgressChip — five stepping stones at the top of every lesson: Goal, Show, Try, Check,
+ * Done. Ari hops along them. Stones already behind him are tappable to look again.
  */
+import { AriCub } from "./AriCub";
 
 export type LessonStep = "goal" | "show" | "try" | "check" | "done";
 
-const STEPS: ReadonlyArray<LessonStep> = ["goal", "show", "try", "check", "done"] as const;
+export const LESSON_STEPS: ReadonlyArray<LessonStep> = ["goal", "show", "try", "check", "done"];
 
 const STEP_LABELS: Readonly<Record<LessonStep, string>> = {
   goal: "Goal",
@@ -22,65 +18,45 @@ const STEP_LABELS: Readonly<Record<LessonStep, string>> = {
 
 export interface ProgressChipProps {
   readonly currentStep: LessonStep;
-  /**
-   * Optional override for which steps are tappable. Defaults to all steps before currentStep.
-   */
+  /** Called for a stone before the current one. */
   readonly onStepTap?: (step: LessonStep) => void;
-  /** Show text labels under the dots. Default true (Cub register); false in Wise register. */
-  readonly showLabels?: boolean;
 }
 
-function stepIndex(step: LessonStep): number {
-  return STEPS.indexOf(step);
-}
-
-export function ProgressChip({ currentStep, onStepTap, showLabels = true }: ProgressChipProps) {
-  const currentIdx = stepIndex(currentStep);
-
+export function ProgressChip({ currentStep, onStepTap }: ProgressChipProps) {
+  const current = LESSON_STEPS.indexOf(currentStep);
   return (
-    <div className="flex items-end gap-3" data-testid="v2-progress-chip">
-      {STEPS.map((step, i) => {
-        const isCompleted = i < currentIdx;
-        const isActive = i === currentIdx;
-        const isFuture = i > currentIdx;
-        const tappable = isCompleted && !!onStepTap;
-
-        const segmentClasses = [
-          "w-4 h-1.5 rounded-full transition-all",
-          isCompleted && "bg-nl-amber-500",
-          isActive && "bg-nl-amber-500 shadow-[0_0_8px_rgba(200,146,58,0.6)]",
-          isFuture && "border border-nl-amber-500/30",
-          tappable && "cursor-pointer hover:opacity-80",
-        ]
-          .filter(Boolean)
-          .join(" ");
-
-        const labelClasses = [
-          "text-[10px] font-nl-body font-medium uppercase tracking-wider mt-1.5",
-          isActive && "text-nl-amber-500",
-          isCompleted && "text-nl-moss-500",
-          isFuture && "text-nl-ink-tertiary",
-        ]
-          .filter(Boolean)
-          .join(" ");
-
+    <div className="relative flex items-end pt-7" data-testid="v2-progress-chip">
+      {LESSON_STEPS.map((step, i) => {
+        const tappable = i < current && !!onStepTap;
         return (
-          <div key={step} className="flex flex-col items-center">
-            <button
-              type="button"
-              disabled={!tappable}
-              onClick={tappable ? () => onStepTap(step) : undefined}
-              className={segmentClasses}
-              aria-label={`Lesson step: ${STEP_LABELS[step]}${isActive ? " (current)" : isCompleted ? " (completed, tap to revisit)" : ""}`}
-              aria-current={isActive ? "step" : undefined}
-              data-testid={`v2-progress-segment-${step}`}
+          <button
+            key={step}
+            type="button"
+            disabled={!tappable}
+            onClick={tappable ? () => onStepTap(step) : undefined}
+            // The stone is small; the area to tap is a full 64px.
+            className="flex h-16 w-14 sm:w-[72px] items-end justify-center pb-1"
+            aria-label={`${STEP_LABELS[step]}${i === current ? ", you are here" : i < current ? ", look again" : ""}`}
+            aria-current={i === current ? "step" : undefined}
+            data-testid={`v2-progress-segment-${step}`}
+          >
+            <span
+              className={`h-6 w-11 sm:h-7 sm:w-14 rounded-[50%] border-b-[6px] transition-colors ${
+                i <= current ? "border-kp-sun-deep bg-kp-sun" : "border-kp-stone-deep bg-kp-stone"
+              }`}
             />
-            {showLabels && isActive && (
-              <span className={labelClasses}>{STEP_LABELS[step]}</span>
-            )}
-          </div>
+          </button>
         );
       })}
+      <div
+        className="pointer-events-none absolute bottom-[18px] left-0 flex w-14 sm:w-[72px] justify-center transition-transform duration-500 ease-out"
+        style={{ transform: `translateX(${current * 100}%)` }}
+        aria-hidden
+      >
+        <div key={currentStep} className="animate-kp-bounce">
+          <AriCub mood={currentStep === "done" ? "cheer" : "idle"} className="kp-sticker h-[62px] w-[62px] sm:h-[72px] sm:w-[72px]" />
+        </div>
+      </div>
     </div>
   );
 }

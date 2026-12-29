@@ -27,22 +27,28 @@ export interface FaithLensContent {
 export interface FaithLensButtonProps {
   readonly content: FaithLensContent;
   readonly mode: FaithMode;
-  /** Click target size (default 36px). Compact (28px) for Wise register chrome. */
-  readonly size?: "default" | "compact";
+  /** Click target size (default 36px). Compact (28px) for Wise register chrome. Kid (64px)
+   * for the island and the kid lesson. */
+  readonly size?: "default" | "compact" | "kid";
+  /** Called when the child opens the panel, so it can be read aloud. */
+  readonly onOpen?: () => void;
 }
 
-export function FaithLensButton({ content, mode, size = "default" }: FaithLensButtonProps) {
+export function FaithLensButton({ content, mode, size = "default", onOpen }: FaithLensButtonProps) {
   // In `centered` mode, panel starts open. Otherwise closed.
   const [open, setOpen] = useState(mode === "centered");
 
-  const buttonSize = size === "compact" ? "w-7 h-7" : "w-9 h-9";
-  const iconSize = size === "compact" ? 16 : 20;
+  const buttonSize = { compact: "w-7 h-7", default: "w-9 h-9", kid: "w-16 h-16" }[size];
+  const iconSize = { compact: 16, default: 20, kid: 32 }[size];
 
   return (
     <div className="relative" data-testid="v2-faith-lens">
       <button
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={() => {
+          if (!open) onOpen?.();
+          setOpen(!open);
+        }}
         className={`${buttonSize} rounded-full bg-nl-raised flex items-center justify-center border border-nl-faith/20 shadow-[0_0_15px_rgba(214,168,91,0.3)] transition-shadow hover:shadow-[0_0_18px_rgba(214,168,91,0.45)]`}
         aria-label={open ? "Close Faith Lens" : "Open Faith Lens — Bible perspective on this topic"}
         aria-expanded={open}
@@ -68,12 +74,12 @@ export function FaithLensButton({ content, mode, size = "default" }: FaithLensBu
           <button
             type="button"
             onClick={() => setOpen(false)}
-            className="absolute top-3 right-3 text-nl-ink-tertiary hover:text-nl-ink"
+            className={`absolute text-nl-ink-tertiary hover:text-nl-ink ${size === "kid" ? "top-0 right-0 w-16 h-16 flex items-center justify-center" : "top-3 right-3"}`}
             aria-label="Close"
           >
-            <X size={16} />
+            <X size={size === "kid" ? 28 : 16} />
           </button>
-          <p className="font-nl-display text-[18px] leading-snug text-nl-ink mb-3">
+          <p className={`font-nl-display text-[18px] leading-snug text-nl-ink mb-3 ${size === "kid" ? "pr-12" : ""}`}>
             {content.scripture}
           </p>
           <p className="font-nl-reading text-[15px] leading-relaxed text-nl-ink-secondary">

@@ -82,8 +82,8 @@ function correctOptionIndex(q: FixtureQuestion): number {
 }
 
 // Answer every question on the current (try/check) step. The LessonPage auto-advances
-// ~900ms after each correct answer: within a step it moves to the next question, then
-// from "try" to "check", and from "check" to "done".
+// ~1300ms after each correct answer: within a step it moves to the next question, then
+// from "try" to "check", and from "check" to "done". Number tiles answer in one tap.
 async function answerAllQuestions(page: Page, questions: FixtureQuestion[], stepName: string) {
   for (let i = 0; i < questions.length; i++) {
     await expect(
@@ -94,7 +94,7 @@ async function answerAllQuestions(page: Page, questions: FixtureQuestion[], step
     await page.waitForTimeout(500);
     const index = correctOptionIndex(questions[i]);
     await page.getByTestId(`v2-assessment-option-${index}`).click();
-    await page.waitForTimeout(1100); // 900ms auto-advance + margin
+    await page.waitForTimeout(1500); // 1300ms auto-advance + margin
   }
 }
 
@@ -188,7 +188,11 @@ test("Elijah path: fresh queue, tap creates lesson, narrated math activity, real
   await answerAllQuestions(page, fixture.questions, "check step");
 
   await assertNoFocusableTextInput(page, "lesson done step");
-  await page.getByTestId("v2-ready-advance-button").click(); // done -> complete
+  // Every finish is celebrated, and a real finish earns a treasure.
+  await expect(page.getByTestId("v2-celebration")).toBeVisible();
+  await page.getByTestId("v2-celebration").click(); // tap to skip
+  await expect(page.getByTestId("v2-treasure-reveal")).toBeVisible();
+  await page.getByTestId("v2-ready-advance-button").click(); // done -> back to the island
 
   await page.waitForURL(/\/v2\/child\/today/);
   await assertNoFocusableTextInput(page, "home after completion");

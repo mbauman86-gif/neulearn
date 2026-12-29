@@ -1,5 +1,7 @@
 import { storage } from "./storage";
 import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema";
+import { adaptiveEngine } from "./adaptiveEngine";
+import { shareInFlight } from "./core/inFlight";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
 
@@ -405,7 +407,7 @@ async function selectApplySkills(
   return shuffled.slice(0, count);
 }
 
-type AdaptableItem = DailyQueueItem & {
+export type AdaptableItem = DailyQueueItem & {
   // Set when a short day set this pending item aside, so undo can bring it back.
   heldByShort?: boolean;
   // Position before a subject order bias was applied, so undo can restore it.
@@ -423,6 +425,8 @@ type AdaptableItem = DailyQueueItem & {
 //   - short: set aside pending learning items beyond the short day size, marking
 //     them so they come back when the day is no longer short.
 //   - subject order bias: reorder pending items, remembering the original order.
+// Items the child added by going further in a place (chosenByChild) never count toward
+// the short day size, so racing ahead cannot remove another place's item.
 export async function reconcileTodayQueueWithAdaptation(childId: string, date: string): Promise<void> {
   const queue = await storage.getDailyQueue(childId, date);
   if (!queue) return;
@@ -466,10 +470,10 @@ export async function reconcileTodayQueueWithAdaptation(childId: string, date: s
   if (dayLength === "short") {
     const shortQueue = await generateDailyQueue(childId, date, { dayLengthOverride: "short" });
     const target = Math.max(1, shortQueue.filter(isLearning).length);
-    let learning = visible.filter(isLearning).length;
+    let learning = visible.filter((it) => isLearning(it) && !it.chosenByChild).length;
     for (let i = visible.length - 1; i >= 0 && learning > target; i--) {
       const it = visible[i];
-      if (!isLearning(it) || it.status !== "PENDING") continue;
+      if (!isLearning(it) || it.chosenByChild || it.status !== "PENDING") continue;
       it.status = "SKIPPED";
       it.heldByShort = true;
       held.push(it);
@@ -572,5 +576,32 @@ export async function updateQueueItemStatus(
     status: allComplete ? "COMPLETED" : "IN_PROGRESS",
     startedAt: queue.startedAt || new Date(),
     completedAt: allComplete ? new Date() : undefined,
+  });
+}
+
+// Open the lesson for one queue item, building it on the first tap. Taps that arrive
+// while it is being built share the same lesson. Returns null when the item is gone or
+// has no skill to teach.
+export async function startQueueItem(
+  queueId: string,
+  itemId: string,
+  startedBy: "child" | "parent",
+): Promise<{ lessonInstanceId: string; resumed: boolean } | null> {
+  return shareInFlight(`queue-item:${queueId}:${itemId}`, async () => {
+    const queue = await storage.getDailyQueueById(queueId);
+    const item = queue?.items.find((i) => i.id === itemId);
+    if (!queue || !item) return null;
+    if (item.lessonInstanceId) return { lessonInstanceId: item.lessonInstanceId, resumed: true };
+    if (!item.skillId || !item.subject) return null;
+
+    const lesson = await adaptiveEngine.buildLessonInstance(queue.childId, item.subject, item.skillId);
+    await storage.editDailyQueueItems(queueId, (items) =>
+      items.map((i) =>
+        i.id === itemId
+          ? { ...i, lessonInstanceId: lesson.id, status: "IN_PROGRESS" as const, startedBy }
+          : i,
+      ),
+    );
+    return { lessonInstanceId: lesson.id, resumed: false };
   });
 }

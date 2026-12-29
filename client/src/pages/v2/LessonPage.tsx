@@ -1,27 +1,38 @@
 /**
- * LessonPage (v2) — production wiring of the LessonPlayerCub component.
+ * LessonPage (v2) — production wiring of the kid lesson.
  *
  * Lives at /v2/child/lesson/:lessonId (see App.tsx). Fetches the lesson_instance from
- * the existing API, normalizes it to the component's prop shape, and wires the
+ * the existing API, runs the Goal, Show, Try, Check, Done flow, and wires the
  * intervention engine + completion endpoints.
  *
- * Currently always renders Cub register. When Wise lands, switch on child.grade.
+ * Answers are saved one at a time and the lesson is finished only after they are all
+ * saved, because the server reads accuracy, mastery and treasures from them.
  */
-import { useState, useEffect } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useLocation, useRoute } from "wouter";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { LessonPlayerCub } from "@/components/v2/LessonPlayerCub";
-import type { LessonStep } from "@/components/v2/primitives/ProgressChip";
-import {
-  AriIntervention,
-  type InterventionActionTag,
-} from "@/components/v2/primitives/AriIntervention";
-import {
-  AssessmentQuestion,
-  type AssessmentQuestionData,
-} from "@/components/v2/primitives/AssessmentQuestion";
-import type { KaraokeAudioRef } from "@/components/v2/primitives/KaraokeText";
+import { ArrowRight } from "lucide-react";
+import { LessonPlayerCub, type ShowStep } from "@/components/v2/LessonPlayerCub";
+import { LESSON_STEPS, type LessonStep } from "@/components/v2/primitives/ProgressChip";
+import { AriIntervention, type InterventionActionTag } from "@/components/v2/primitives/AriIntervention";
+import { AssessmentQuestion, type AssessmentQuestionData } from "@/components/v2/primitives/AssessmentQuestion";
+import { AriCub } from "@/components/v2/primitives/AriCub";
+import { Celebration } from "@/components/v2/primitives/Celebration";
+import { KidButton } from "@/components/v2/primitives/KidButton";
+import { TreasureReveal } from "@/components/v2/primitives/TreasureReveal";
+import { SeaBackdrop } from "@/components/v2/World/Seascape";
+import type { WorldData } from "@/components/v2/World/worldTypes";
+import { skillPicture } from "@/components/v2/art/Pictures";
 import { apiRequest } from "@/lib/queryClient";
+import { nextCelebration, rememberHomecoming, type CelebrationKind } from "@/lib/playMemory";
+import { useNarration } from "@/lib/useNarration";
+import {
+  CELEBRATE_NEW_PLACE, CELEBRATE_RETRY, celebrateEffort, LESSON_LOAD_FAILED, SHOW_WHAT_YOU_KNOW, YOUR_TURN,
+} from "@/lib/childCopy";
+import { isTappable } from "@shared/answerMatch";
+import { kidSkillName } from "@shared/kidSkillNames";
+import { isPlaceSubject } from "@shared/places";
+import type { NewTreasure } from "@shared/treasures";
 
 interface InterventionResponse {
   action: InterventionActionTag;
@@ -39,7 +50,7 @@ interface LessonInstance {
   targetSkillName: string;
   teachPhase?: {
     conceptExplanation: string;
-    workedExample?: { problem: string; answer: string };
+    workedExample?: { problem: string; answer: string; steps?: ShowStep[] };
   } | null;
   assessment?: {
     questions: AssessmentQuestionData[];
@@ -61,278 +72,300 @@ interface LessonInstance {
   status: string;
 }
 
-const STEP_ORDER: LessonStep[] = ["goal", "show", "try", "check", "done"];
+// How long a right answer is enjoyed before the next question.
+const ENJOY_MS = 1300;
+const MAX_SAVE_WAIT_MS = 8000;
+
+// What the child worked on, in words that finish "You worked hard on ...".
+const WORKED_ON: Record<string, string> = {
+  numbers: "counting", adding: "adding", shapes: "shapes", measure: "measuring", letters: "letters and sounds",
+  rhyme: "rhyming", book: "reading", friends: "being kind", heart: "being kind", look: "exploring",
+};
 
 export default function LessonPage() {
   const [, params] = useRoute<{ lessonId: string }>("/v2/child/lesson/:lessonId");
-  const [location, navigate] = useLocation();
   const lessonId = params?.lessonId ?? "";
+  // A new lesson starts from a clean slate, even when one opens straight after another.
+  return <Lesson key={lessonId} lessonId={lessonId} />;
+}
+
+function Lesson({ lessonId }: { lessonId: string }) {
+  const [, navigate] = useLocation();
   const queryClient = useQueryClient();
+  const { speak, stop } = useNarration();
 
   // Pull queueId / queueItemId from the URL search params so we can mark the
   // daily-queue item COMPLETED when the lesson finishes.
-  const searchParams = new URLSearchParams(
-    typeof window !== "undefined" ? window.location.search : ""
-  );
-  const queueId = searchParams.get("queueId") ?? "";
-  const queueItemId = searchParams.get("queueItemId") ?? "";
+  const [{ queueId, queueItemId }] = useState(() => {
+    const search = new URLSearchParams(window.location.search);
+    return { queueId: search.get("queueId") ?? "", queueItemId: search.get("queueItemId") ?? "" };
+  });
 
   const [step, setStep] = useState<LessonStep>("goal");
-  const [activeIntervention, setActiveIntervention] = useState<InterventionResponse | null>(null);
   const [questionIndex, setQuestionIndex] = useState(0);
-  const [recentWrongStreak, setRecentWrongStreak] = useState(0);
-  const [focalAudioRef, setFocalAudioRef] = useState<KaraokeAudioRef | undefined>();
+  // Tiles missed, per question and step, so going back to "show" does not reset them.
+  const [missed, setMissed] = useState<Record<string, string[]>>({});
+  const [help, setHelp] = useState<InterventionActionTag | null>(null);
+  const [finish, setFinish] = useState<{ state: "saving" | "saved" | "failed"; treasures: NewTreasure[] }>({ state: "saving", treasures: [] });
+  const [celebration, setCelebration] = useState<{ kind: CelebrationKind; line: string } | null>(null);
+  const wrongStreak = useRef(0);
+  const enjoyTimer = useRef<number>();
+  // Where to come back to after Ari shows the example again.
+  const resumeAt = useRef<{ step: LessonStep; questionIndex: number } | null>(null);
+  // Saves run one after another through this chain.
+  const saves = useRef<Promise<unknown>>(Promise.resolve());
 
-  const { data: lesson, isLoading, error } = useQuery<LessonInstance>({
+  const { data: lesson, error } = useQuery<LessonInstance>({
     queryKey: ["/api/adaptive/lessons", lessonId],
     enabled: !!lessonId,
   });
+  // Already loaded by the island. Only used for praise and for how big the reveal is.
+  const world = lesson ? queryClient.getQueryData<WorldData>(["/api/world", lesson.childId]) : undefined;
+
+  useEffect(() => () => window.clearTimeout(enjoyTimer.current), []);
+  useEffect(() => {
+    if (error) speak(LESSON_LOAD_FAILED);
+  }, [error, speak]);
+
+  const goHome = () => navigate("/v2/child/today");
 
   const stuckMutation = useMutation<InterventionResponse>({
     mutationFn: async () =>
-      apiRequest("POST", "/api/intervention/manual", { lessonId, request: "stuck" }).then((r) =>
-        r.json(),
-      ),
-    onSuccess: (rec) => setActiveIntervention(rec),
+      apiRequest("POST", "/api/intervention/manual", { lessonId, request: "stuck" }).then((r) => r.json()),
+    onSuccess: (rec) => setHelp(rec.action),
+    // Help must never be a dead tap: without the engine Ari still shows it again.
+    onError: () => setHelp("model_with_ari"),
   });
 
-  const breakMutation = useMutation({
-    mutationFn: async () =>
-      apiRequest("POST", "/api/intervention/manual", { lessonId, request: "break" }).then((r) =>
-        r.json(),
-      ),
-    onSuccess: () => navigate("/v2/child/today"),
-  });
-
-  const completeMutation = useMutation({
-    mutationFn: async () =>
-      apiRequest("POST", `/api/adaptive/lessons/${lessonId}/complete`, {}).then((r) => r.json()),
-    onSuccess: async () => {
-      // Mark the daily-queue item COMPLETED so it disappears from the Today screen.
-      if (queueId && queueItemId) {
-        await apiRequest("PATCH", `/api/daily-queue/${queueId}/items/${queueItemId}`, {
-          status: "COMPLETED",
-        }).catch(() => {});
-      }
-      queryClient.invalidateQueries({ queryKey: ["/api/daily-queue"] });
-      navigate("/v2/child/today");
-    },
-  });
-
-  const attemptMutation = useMutation({
-    mutationFn: async (vars: { questionId: string; childAnswer: string; correctAnswer: string; isCorrect: boolean }) =>
-      apiRequest("POST", `/api/adaptive/lessons/${lessonId}/attempt`, vars).then((r) => r.json()),
-  });
-
-  const recommendMutation = useMutation<InterventionResponse>({
-    mutationFn: async () =>
-      fetch(`/api/intervention/recommend/${lessonId}`, { credentials: "include" }).then((r) =>
-        r.json(),
-      ),
-    onSuccess: (rec) => {
-      // Only surface non-trivial recommendations. "continue" and "encourage" are
-      // background-only signals.
-      if (rec.action !== "continue") {
-        setActiveIntervention(rec);
-      }
-    },
-  });
-
-  // Derive focal text early so the useEffect below can depend on it.
-  // When lesson is still loading, focalText is null and the effect is a no-op.
-  const focalText = lesson ? pickFocal(lesson, step).text : null;
-
-  // Fetch (or create) TTS audio for the current focal text whenever it changes. The
-  // "Show" step (the actual teaching content) is the one screen in the lesson flow
-  // that never narrated before this port -- Wall C's whole point is that nothing on
-  // the child path is silent. The server caches synthesis results (same /api/audio-cache
-  // endpoint useTextToSpeech uses), so replays are instant.
-  useEffect(() => {
-    if (!focalText) return;
-    let cancelled = false;
-    setFocalAudioRef(undefined);
-
-    fetch("/api/audio-cache", {
-      method: "POST",
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: focalText }),
-    })
-      .then((r) => (r.ok ? (r.json() as Promise<{ id: string }>) : null))
-      .then((data) => {
-        if (!cancelled && data?.id) {
-          setFocalAudioRef({ audioCacheId: data.id, text: focalText });
-        }
-      })
-      .catch(() => {
-        // Graceful: lesson still works, just no audio
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [focalText]);
-
-  if (isLoading || !lesson) {
+  if (error) {
     return (
-      <div className="bg-nl-canvas min-h-[100dvh] flex items-center justify-center">
-        <p className="font-nl-display italic text-[20px] text-nl-ink-secondary">
-          {error ? "Couldn't load this lesson." : "Loading…"}
-        </p>
+      <div className="kp-root fixed inset-0" data-testid="v2-lesson-load-error">
+        <SeaBackdrop />
+        <div className="absolute inset-0 flex flex-col items-center justify-center gap-6">
+          <AriCub mood="think" className="w-56 h-56" />
+          <KidButton label="Back to the island" tone="go" size="huge" onClick={goHome}>
+            <ArrowRight size={54} strokeWidth={3.2} aria-hidden />
+          </KidButton>
+        </div>
       </div>
     );
   }
 
-  const focal = pickFocal(lesson, step);
-  const questions = lesson.assessment?.questions ?? [];
-  const activeQuestion = questions[questionIndex];
-
-  function handleQuestionSubmit(answer: string, isCorrect: boolean) {
-    if (!activeQuestion) return;
-    attemptMutation.mutate({
-      questionId: activeQuestion.questionId,
-      childAnswer: answer,
-      correctAnswer: String(activeQuestion.correctAnswer),
-      isCorrect,
-    });
-
-    if (isCorrect) {
-      setRecentWrongStreak(0);
-      // Advance to next question after a brief celebration moment
-      window.setTimeout(() => {
-        if (questionIndex < questions.length - 1) {
-          setQuestionIndex((i) => i + 1);
-        } else if (step === "try") {
-          setStep("check");
-          setQuestionIndex(0);
-        } else if (step === "check") {
-          setStep("done");
-        }
-      }, 900);
-    } else {
-      const newStreak = recentWrongStreak + 1;
-      setRecentWrongStreak(newStreak);
-      // After two consecutive wrong, ping the intervention engine for a recommendation.
-      if (newStreak >= 2) {
-        recommendMutation.mutate();
-      }
-    }
+  if (!lesson) {
+    return (
+      <div className="kp-root fixed inset-0" data-testid="v2-lesson-loading">
+        <SeaBackdrop />
+        <div className="absolute inset-0 flex items-center justify-center">
+          <AriCub mood="wave" className="w-56 h-56" />
+        </div>
+      </div>
+    );
   }
 
-  const handleAdvance = () => {
-    const idx = STEP_ORDER.indexOf(step);
-    if (idx === STEP_ORDER.length - 1) {
-      completeMutation.mutate();
-      return;
-    }
-    setStep(STEP_ORDER[idx + 1]);
+  const subject = isPlaceSubject(lesson.subject) ? lesson.subject : "READING";
+  const picture = skillPicture(lesson.targetSkillName, lesson.subject);
+  const questions = (lesson.assessment?.questions ?? []).filter(isTappable);
+  const question = questions[questionIndex];
+  const missKey = `${step}-${questionIndex}`;
+  const missedHere = missed[missKey] ?? [];
+  const example = lesson.teachPhase?.workedExample;
+
+  const saveAttempt = (vars: { questionId: string; childAnswer: string; correctAnswer: string; isCorrect: boolean }) => {
+    const send = () => apiRequest("POST", `/api/adaptive/lessons/${lessonId}/attempt`, vars);
+    saves.current = saves.current
+      .then(() => send().catch(send))
+      .catch((err) => console.error("Failed to save an answer:", err));
   };
 
-  const handleStuck = () => {
-    stuckMutation.mutate();
+  const finishLesson = async () => {
+    await saves.current;
+    const send = () => apiRequest("POST", `/api/adaptive/lessons/${lessonId}/complete`, {}).then((r) => r.json());
+    try {
+      const done = (await send().catch(send)) as { treasures?: NewTreasure[] };
+      rememberHomecoming(lesson.subject);
+      // Mark the daily-queue item COMPLETED so its sign leaves the island.
+      if (queueId && queueItemId) {
+        await apiRequest("PATCH", `/api/daily-queue/${queueId}/items/${queueItemId}`, { status: "COMPLETED" }).catch(() => {});
+      }
+      void queryClient.invalidateQueries({ queryKey: ["/api/daily-queue"] });
+      setFinish({ state: "saved", treasures: done.treasures ?? [] });
+    } catch (err) {
+      // The celebration still happens. The lesson stays open, so it can be finished later.
+      console.error("Failed to finish the lesson:", err);
+      setFinish({ state: "failed", treasures: [] });
+    }
   };
 
-  const handleInterventionDismiss = () => {
-    if (!activeIntervention) {
-      setActiveIntervention(null);
+  const celebrate = () => {
+    window.clearTimeout(enjoyTimer.current);
+    const kept = Object.values(missed).some((m) => m.length > 0);
+    const place = world?.places.find((p) => p.subject === lesson.subject);
+    const line = kept
+      ? CELEBRATE_RETRY
+      : place && !place.visited
+        ? CELEBRATE_NEW_PLACE
+        : celebrateEffort(WORKED_ON[picture] ?? "that");
+    setCelebration({ kind: nextCelebration(), line });
+    setStep("done");
+    void finishLesson();
+    // A very slow save must not hold the child here.
+    window.setTimeout(() => setFinish((f) => (f.state === "saving" ? { ...f, state: "failed" } : f)), MAX_SAVE_WAIT_MS);
+  };
+
+  const goTo = (next: LessonStep) => {
+    setQuestionIndex(0);
+    if (next === "done" || ((next === "try" || next === "check") && questions.length === 0)) celebrate();
+    else setStep(next);
+  };
+
+  const moveOn = () => {
+    window.clearTimeout(enjoyTimer.current);
+    enjoyTimer.current = window.setTimeout(() => {
+      if (questionIndex < questions.length - 1) setQuestionIndex(questionIndex + 1);
+      else goTo(step === "try" ? "check" : "done");
+    }, ENJOY_MS);
+  };
+
+  const recommend = async () => {
+    await saves.current; // The engine reads the answers just saved.
+    try {
+      const res = await fetch(`/api/intervention/recommend/${lessonId}`, { credentials: "include" });
+      if (!res.ok) return;
+      const rec = (await res.json()) as InterventionResponse;
+      // Only surface non-trivial recommendations.
+      if (rec.action !== "continue") setHelp(rec.action);
+    } catch {
+      // No recommendation. The hint and the glowing tile still help.
+    }
+  };
+
+  const handleAnswer = (answer: string, isCorrect: boolean) => {
+    saveAttempt({ questionId: question.questionId, childAnswer: answer, correctAnswer: String(question.correctAnswer), isCorrect });
+    if (isCorrect) {
+      wrongStreak.current = 0;
+      moveOn();
       return;
     }
-    // Apply the engine's action when the kid dismisses the overlay. Each action takes
-    // a different effect; over time these can become richer (mid-lesson canvas
-    // transformations rather than overlay-then-resume).
-    switch (activeIntervention.action) {
+    setMissed((m) => ({ ...m, [missKey]: [...(m[missKey] ?? []), answer] }));
+    wrongStreak.current += 1;
+    // After two misses in a row, ask the intervention engine what would help.
+    if (wrongStreak.current >= 2) void recommend();
+  };
+
+  const dismissHelp = () => {
+    const action = help;
+    setHelp(null);
+    switch (action) {
       case "take_a_break":
-        navigate("/v2/child/today");
+        goHome();
         return;
       case "branch_to_prereq":
       case "swap_modality":
       case "model_with_ari":
       case "simplify":
-        // These all signal that the lesson should soft-restart at the show step with
-        // the engine's adaptation. Today we just rewind to "show" and let the lesson
-        // re-render. Future: actually swap content in the canvas.
+        // Look at the example again, then carry on with the same question.
+        if (step === "try" || step === "check") resumeAt.current = { step, questionIndex };
         setStep("show");
-        setActiveIntervention(null);
-        return;
-      case "encourage":
-      case "continue":
-      default:
-        setActiveIntervention(null);
         return;
     }
   };
 
-  // For Try/Check steps, render the live AssessmentQuestion in the focal slot. The
-  // lesson's `assessment.questions` field is the source — same items that legacy used.
-  // When questions run out (or absent), fall back to the placeholder focal text.
-  const focalContent =
-    (step === "try" || step === "check") && activeQuestion ? (
-      <AssessmentQuestion
-        key={`${step}-${questionIndex}`}
-        question={activeQuestion}
-        onSubmit={handleQuestionSubmit}
-        disabled={attemptMutation.isPending}
-        presentation={lesson.adaptation?.presentation ?? null}
-        autoReadOptions={lesson.adaptation?.autoReadOptions ?? false}
-        bigTargets={lesson.adaptation?.bigTargets ?? false}
-      />
-    ) : undefined;
+  const advance = () => {
+    const back = resumeAt.current;
+    if (step === "show" && back) {
+      resumeAt.current = null;
+      setStep(back.step);
+      setQuestionIndex(back.questionIndex);
+      return;
+    }
+    goTo(LESSON_STEPS[LESSON_STEPS.indexOf(step) + 1]);
+  };
+
+  const rest = () => {
+    stop();
+    // Rest always goes home, even when its save does not work.
+    apiRequest("POST", "/api/intervention/manual", { lessonId, request: "break" }).catch(() => {});
+    goHome();
+  };
 
   return (
     <>
       <LessonPlayerCub
+        subject={subject}
+        title={kidSkillName(lesson.targetSkillName, lesson.subject, lesson.title)}
+        picture={picture}
         goal={lesson.goal ?? lesson.objective}
-        focalText={focal.text}
-        focalEmphasis={focal.emphasis}
-        caption={focal.caption}
-        focalAudio={focalAudioRef}
-        focalContent={focalContent}
+        show={{
+          intro: lesson.teachPhase?.conceptExplanation ?? "",
+          problem: example?.problem || kidSkillName(lesson.targetSkillName, lesson.subject, lesson.title),
+          steps: example?.steps ?? [],
+          answer: example?.answer ?? "",
+        }}
         currentStep={step}
         onStepTap={(s) => {
-          // Only allow tapping completed steps
-          if (STEP_ORDER.indexOf(s) < STEP_ORDER.indexOf(step)) {
-            setStep(s);
-            setQuestionIndex(0);
-          }
+          window.clearTimeout(enjoyTimer.current);
+          setStep(s);
+          setQuestionIndex(0);
         }}
-        currencies={{ depth: 0, explore: 0, comeback: 0 }}
         faithLens={{
           scripture: lesson.faithIntegration?.scripture ?? "",
           tieIn: lesson.faithIntegration?.tieIn ?? "",
           optionalPrayer: lesson.faithIntegration?.optionalPrayer,
         }}
         faithMode="subtle"
-        onStuck={handleStuck}
-        onBreak={() => breakMutation.mutate()}
-        onAdvance={handleAdvance}
-        canAdvance={!completeMutation.isPending}
-      />
-      {activeIntervention && (
-        <AriIntervention
-          action={activeIntervention.action}
-          reason={activeIntervention.reason}
-          onDismiss={handleInterventionDismiss}
-        />
-      )}
+        onStuck={() => {
+          if (!stuckMutation.isPending) stuckMutation.mutate();
+        }}
+        onBreak={rest}
+        onAdvance={advance}
+        showAdvance={step === "goal" || step === "show"}
+        paused={help !== null}
+      >
+        {(step === "try" || step === "check") && question && (
+          <AssessmentQuestion
+            key={missKey}
+            question={question}
+            lead={questionIndex > 0 ? undefined : step === "try" ? YOUR_TURN : SHOW_WHAT_YOU_KNOW}
+            onSubmit={handleAnswer}
+            onTogether={() => {
+              wrongStreak.current = 0;
+              moveOn();
+            }}
+            missed={missedHere}
+            countFromStart={step === "try"}
+            presentation={lesson.adaptation?.presentation ?? null}
+            autoReadOptions={lesson.adaptation?.autoReadOptions ?? false}
+            bigTargets={lesson.adaptation?.bigTargets ?? false}
+            paused={help !== null}
+          />
+        )}
+        {step === "done" && celebration && (
+          <Celebration kind={celebration.kind} line={celebration.line} onDone={() => setCelebration(null)} />
+        )}
+        {step === "done" && !celebration &&
+          (finish.treasures.length > 0 ? (
+            <TreasureReveal
+              treasures={finish.treasures}
+              style={world?.play.effects.treasureReveal ?? "normal"}
+              onDone={goHome}
+            />
+          ) : (
+            <div className="flex flex-col items-center gap-8" data-testid="v2-lesson-done">
+              <AriCub mood="hug" className="h-64 w-64 sm:h-80 sm:w-80" />
+              <KidButton
+                label="Back to the island"
+                tone="go"
+                size="huge"
+                disabled={finish.state === "saving"}
+                onClick={goHome}
+                data-testid="v2-ready-advance-button"
+              >
+                <ArrowRight size={54} strokeWidth={3.2} aria-hidden />
+              </KidButton>
+            </div>
+          ))}
+      </LessonPlayerCub>
+      {help && <div className="kp-root"><AriIntervention action={help} onDismiss={dismissHelp} /></div>}
     </>
   );
-}
-
-function pickFocal(
-  lesson: LessonInstance,
-  step: LessonStep,
-): { text: string; emphasis?: string; caption?: string } {
-  const example = lesson.teachPhase?.workedExample?.problem ?? lesson.targetSkillName;
-  switch (step) {
-    case "goal":
-      return { text: lesson.targetSkillName.replace(/_/g, " "), caption: "Today's path" };
-    case "show":
-      return { text: example, caption: lesson.teachPhase?.conceptExplanation };
-    case "try":
-      return { text: "Your turn", caption: "Tap the speaker to hear it again." };
-    case "check":
-      return { text: "Show what you know", caption: "A quick check, no rush." };
-    case "done":
-      return { text: "Great work.", caption: "Tap to finish." };
-  }
 }

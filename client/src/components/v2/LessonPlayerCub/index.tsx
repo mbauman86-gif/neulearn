@@ -1,196 +1,208 @@
 /**
- * LessonPlayerCub — Cub register (K-2) lesson player.
+ * LessonPlayerCub — the kid lesson, inside the place it belongs to.
  *
- * The single transforming canvas (per .stitch/DESIGN.md §7.7) replaces the legacy
- * stacked-card model. The lesson lives on ONE canvas that morphs between Goal → Show
- * → Try → Check → Done; karaoke pacing IS the lesson rhythm.
- *
- * This component is presentational — no data fetching. Parent route owns the lesson
- * data and handlers. See `client/src/components/v2/README.md` for migration notes.
- *
- * TODO(server): persist active step + intervention signals back to the server. The
- * intervention engine (`server/interventionEngine.ts`) doesn't exist yet — its absence
- * means "I'm stuck" currently just calls a no-op handler.
+ * One canvas that changes as Ari hops along the stepping stones: Goal, Show, Try, Check,
+ * Done. Goal and Show live here and speak by themselves. Try, Check and Done come in as
+ * children from the page, which owns the data. See README.md.
  */
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Volume2 } from "lucide-react";
+import type { PlaceSubject } from "@shared/places";
 import { useNarration } from "@/lib/useNarration";
-import type { LessonStep } from "../primitives/ProgressChip";
-import { ProgressChip } from "../primitives/ProgressChip";
-import { CurrencyStrip } from "../primitives/CurrencyStrip";
-import {
-  FaithLensButton,
-  type FaithLensContent,
-  type FaithMode,
-} from "../primitives/FaithLensButton";
-import { KaraokeText, type KaraokeAudioRef } from "../primitives/KaraokeText";
-import { StuckButton } from "../primitives/StuckButton";
-import { BreakButton } from "../primitives/BreakButton";
-import { ReadyAdvanceButton } from "../primitives/ReadyAdvanceButton";
+import { hasPicture, Picture } from "../art/Pictures";
 import { AriCub } from "../primitives/AriCub";
+import { BreakButton } from "../primitives/BreakButton";
+import { FaithLensButton, type FaithLensContent, type FaithMode } from "../primitives/FaithLensButton";
+import { KidButton } from "../primitives/KidButton";
+import { ProgressChip, type LessonStep } from "../primitives/ProgressChip";
+import { ReadyAdvanceButton } from "../primitives/ReadyAdvanceButton";
+import { StuckButton } from "../primitives/StuckButton";
+import { LessonBackdrop } from "./LessonBackdrop";
 
-export interface LessonPlayerCubProps {
-  /** Lesson goal in plain language — "Today we'll listen for /sh/ in words." */
-  readonly goal: string;
-  /** Optional pre-rendered audio for the goal text. */
-  readonly goalAudio?: KaraokeAudioRef;
-  /** The focal content for the active step — for "Show", typically a single decoded word. */
-  readonly focalText: string;
-  /** Optional emphasized substring (e.g. "sh" in "ship") that gets the karaoke glow even at rest. */
-  readonly focalEmphasis?: string;
-  /** Caption beneath the focal content — "Two letters, one sound." */
-  readonly caption?: string;
-  readonly captionAudio?: KaraokeAudioRef;
-  /** Pre-rendered audio for the focal word/phrase. */
-  readonly focalAudio?: KaraokeAudioRef;
-  /** Current step in the lesson flow (Goal → Show → Try → Check → Done). */
-  readonly currentStep: LessonStep;
-  readonly onStepTap?: (step: LessonStep) => void;
-  /** The kid's three reward currency totals. */
-  readonly currencies: { depth: number; explore: number; comeback: number };
-  /** Faith Lens content. ALWAYS populated; mode controls auto-display. */
-  readonly faithLens: FaithLensContent;
-  readonly faithMode: FaithMode;
-  /** Handler when the kid taps "I'm stuck". Should signal the server intervention engine. */
-  readonly onStuck: () => void;
-  /** Handler when the kid taps "Take a break". Should pause + persist progress. */
-  readonly onBreak: () => void;
-  /** Handler for the gentle "Ready?" advance. */
-  readonly onAdvance: () => void;
-  /** Whether advancement is enabled (e.g. wait for read-along to complete first). */
-  readonly canAdvance?: boolean;
-  /**
-   * Optional override for the focal slot. When provided, this replaces the karaoke
-   * focal text + caption. Used to render assessment questions during Try / Check
-   * steps without losing the chrome (progress chip, currencies, Faith Lens, bottom
-   * affordances).
-   */
-  readonly focalContent?: ReactNode;
+export interface ShowStep {
+  readonly instruction: string;
+  readonly visual?: string;
 }
 
-export function LessonPlayerCub({
-  goal,
-  goalAudio: _goalAudio,
-  focalText,
-  focalEmphasis,
-  caption,
-  captionAudio: _captionAudio,
-  focalAudio,
-  currentStep,
-  onStepTap,
-  currencies,
-  faithLens,
-  faithMode,
-  onStuck,
-  onBreak,
-  onAdvance,
-  canAdvance = true,
-  focalContent,
-}: LessonPlayerCubProps) {
-  const { speak: playGoal } = useNarration();
+export interface LessonPlayerCubProps {
+  readonly subject: PlaceSubject;
+  /** Kid name of the skill, "Find rhyming words". */
+  readonly title: string;
+  /** Name of the big picture beside the goal (art/Pictures). */
+  readonly picture: string;
+  /** "Today you will learn to ..." */
+  readonly goal: string;
+  /** What Ari shows: a word about it, the example, its steps, and how it ends. */
+  readonly show: { readonly intro: string; readonly problem: string; readonly steps: ReadonlyArray<ShowStep>; readonly answer: string };
+  readonly currentStep: LessonStep;
+  readonly onStepTap?: (step: LessonStep) => void;
+  readonly faithLens: FaithLensContent;
+  readonly faithMode: FaithMode;
+  /** The child raised a hand. */
+  readonly onStuck: () => void;
+  readonly onBreak: () => void;
+  readonly onAdvance: () => void;
+  /** The arrow hides while questions are waiting, so nobody skips by accident. */
+  readonly showAdvance: boolean;
+  /** Something on top is speaking, so stay quiet. */
+  readonly paused?: boolean;
+  /** Try, Check and Done. */
+  readonly children?: ReactNode;
+}
+
+/** A number, a letter or a picture for one step. */
+function StepVisual({ visual }: { visual: string }) {
+  const text = visual.trim();
+  if (hasPicture(text)) return <Picture name={text} className="h-20 w-20 sm:h-28 sm:w-28" />;
+  const amount = /^\d{1,2}$/.test(text) ? Number(text) : 0;
+  return (
+    <span className="flex flex-col items-center gap-1">
+      <span className={`font-kp-learn font-bold leading-none ${text.length > 4 ? "text-[30px]" : "text-[52px] sm:text-[72px]"}`}>{text}</span>
+      {amount > 0 && amount <= 10 && (
+        <span className="flex max-w-[130px] flex-wrap justify-center gap-0.5">
+          {Array.from({ length: amount }, (_, i) => <Picture key={i} name="apple" className="h-6 w-6 sm:h-8 sm:w-8" />)}
+        </span>
+      )}
+    </span>
+  );
+}
+
+function GoalStep({ title, picture, goal, onHear }: { title: string; picture: string; goal: string; onHear: () => void }) {
+  const { isTalking } = useNarration();
+  return (
+    <div className="flex flex-col items-center gap-4 sm:gap-6" data-testid="v2-lesson-goal">
+      <div className="flex items-end justify-center">
+        <AriCub mood={isTalking ? "talk" : "wave"} className="kp-sticker h-40 w-40 sm:h-64 sm:w-64" />
+        <div className="h-48 w-48 sm:h-72 sm:w-72 rounded-full border-b-[10px] border-kp-sun-deep bg-kp-cream p-8 sm:p-12 shadow-xl animate-kp-pop">
+          <Picture name={picture} />
+        </div>
+      </div>
+      <div className="flex max-w-3xl items-center gap-4 rounded-[36px] bg-kp-cream py-4 pl-4 pr-7 shadow-md">
+        <KidButton label="Hear the goal again" tone="speaker" onClick={onHear} data-testid="v2-goal-replay">
+          <Volume2 size={32} strokeWidth={2.6} aria-hidden />
+        </KidButton>
+        <div>
+          <h1 className="font-kp text-[28px] sm:text-[36px] font-extrabold leading-tight text-kp-ink">{title}</h1>
+          <p className="font-kp-learn text-[20px] leading-snug text-kp-ink">{goal}</p>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function ShowSteps({ show, active, onHearStep, onHearAll }: {
+  show: LessonPlayerCubProps["show"]; active: number; onHearStep: (i: number) => void; onHearAll: () => void;
+}) {
+  const { isTalking } = useNarration();
+  const now = active >= 0 && active < show.steps.length ? show.steps[active].instruction : active >= show.steps.length ? show.answer : show.problem;
+  return (
+    <div className="flex w-full flex-col items-center gap-5 sm:gap-7" data-testid="v2-lesson-show" data-active={active}>
+      <div className="flex max-w-3xl items-center gap-4 rounded-[36px] bg-kp-cream py-3 pl-3 pr-7 shadow-md">
+        <KidButton label="Show me again" tone="speaker" onClick={onHearAll} data-testid="v2-show-replay">
+          <Volume2 size={32} strokeWidth={2.6} aria-hidden />
+        </KidButton>
+        <p className="font-kp-learn text-[22px] sm:text-[28px] font-bold leading-tight text-kp-ink">{now}</p>
+      </div>
+      <div className="flex max-w-5xl flex-wrap items-center justify-center gap-5 sm:gap-8">
+        {show.steps.map((step, i) => {
+          const lit = i === active;
+          const seen = i < active;
+          return (
+            <button
+              key={i}
+              type="button"
+              onClick={() => onHearStep(i)}
+              aria-label={step.instruction}
+              className={`flex min-h-[132px] min-w-[132px] items-center justify-center rounded-[32px] border-b-[8px] p-4 text-kp-ink shadow-md transition-transform duration-300 sm:min-h-[190px] sm:min-w-[190px] ${
+                lit ? "scale-105 border-kp-sun-deep bg-kp-sun-light ring-8 ring-kp-sun" : seen ? "border-kp-leaf-mid bg-kp-leaf-light" : "border-kp-sand-deep bg-kp-cream"
+              }`}
+              data-testid={`v2-show-step-${i}`}
+            >
+              <StepVisual visual={step.visual?.trim() || String(i + 1)} />
+            </button>
+          );
+        })}
+      </div>
+      <AriCub mood={isTalking ? "talk" : "cheer"} className="kp-sticker h-32 w-32 sm:h-44 sm:w-44" />
+    </div>
+  );
+}
+
+export function LessonPlayerCub(props: LessonPlayerCubProps) {
+  const { subject, title, picture, goal, show, currentStep, faithLens, showAdvance, paused = false, children } = props;
+  const { speak, speakSequence, isTalking } = useNarration();
+  const [active, setActive] = useState(-1);
   const playedFor = useRef<string | null>(null);
 
-  // Auto-play the goal text on the Goal step the first time we see this lesson.
-  // For non-readers, the goal is the lesson's first impression — they need to hear
-  // it. The button next to the goal replays on tap.
+  const playShow = (mode: "auto" | "replay") => {
+    setActive(-1);
+    const before = [show.intro, show.problem].filter((l) => l.trim());
+    const lines = [...before, ...show.steps.map((s) => s.instruction), show.answer].filter((l) => l.trim());
+    void speakSequence(lines, { mode, onLine: (i) => setActive(i - before.length) }).then((heard) => {
+      if (heard) setActive(show.steps.length);
+    });
+  };
+
+  // Goal and Show speak by themselves the first time each is shown.
   useEffect(() => {
-    const key = `${currentStep}::${goal}`;
-    if (currentStep === "goal" && playedFor.current !== key) {
-      playedFor.current = key;
-      const t = window.setTimeout(() => playGoal(goal), 350);
-      return () => window.clearTimeout(t);
+    if (paused || (currentStep !== "goal" && currentStep !== "show")) {
+      if (!paused) playedFor.current = null;
+      return;
     }
-  }, [currentStep, goal, playGoal]);
+    if (playedFor.current === currentStep) return;
+    const t = window.setTimeout(() => {
+      playedFor.current = currentStep;
+      if (currentStep === "goal") speak(goal);
+      else playShow("auto");
+    }, 350);
+    return () => window.clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentStep, paused, goal]);
 
   return (
-    <div
-      className="bg-nl-canvas text-nl-ink font-nl-body min-h-[100dvh] flex flex-col"
-      data-testid="v2-lesson-player-cub"
-    >
-      {/* Top chrome — progress chip (left) | currencies + Faith Lens (right) */}
-      <header className="flex justify-between items-center w-full px-4 h-[60px] max-w-screen-xl mx-auto">
-        <ProgressChip currentStep={currentStep} onStepTap={onStepTap} />
-        <div className="flex items-center gap-2">
-          <CurrencyStrip
-            depth={currencies.depth}
-            explore={currencies.explore}
-            comeback={currencies.comeback}
+    <div className="kp-root relative flex min-h-[100dvh] flex-col font-kp text-kp-ink" data-testid="v2-lesson-player-cub" data-step={currentStep}>
+      <LessonBackdrop subject={subject} />
+      {currentStep !== "done" && (
+        <header className="relative z-20 flex items-start justify-between gap-2 px-3 pt-2 sm:px-6">
+          <ProgressChip currentStep={currentStep} onStepTap={props.onStepTap} />
+          <div className="pt-2">
+            <FaithLensButton
+              content={faithLens}
+              mode={props.faithMode}
+              size="kid"
+              onOpen={() => void speakSequence([faithLens.scripture, faithLens.tieIn])}
+            />
+          </div>
+        </header>
+      )}
+
+      <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 py-3" aria-label="Lesson">
+        {currentStep === "goal" ? (
+          <GoalStep title={title} picture={picture} goal={goal} onHear={() => speak(goal, "replay")} />
+        ) : currentStep === "show" ? (
+          <ShowSteps
+            show={show}
+            active={active}
+            onHearStep={(i) => {
+              setActive(i);
+              speak(show.steps[i].instruction, "replay");
+            }}
+            onHearAll={() => playShow("replay")}
           />
-          <FaithLensButton content={faithLens} mode={faithMode} />
-        </div>
-      </header>
-
-      {/* Lesson canvas — the single transforming surface */}
-      <main className="flex-1 px-4 py-2 flex flex-col">
-        <section
-          className="flex-1 bg-nl-raised rounded-[2rem] shadow-sm relative overflow-hidden flex flex-col p-8 border border-[#E8DFCA]/50"
-          aria-label="Lesson canvas"
-        >
-          {/* Goal headline — ALWAYS visible at top of canvas. Tappable to hear the
-              goal read aloud (auto-played once on first Goal step for non-readers). */}
-          <div className="max-w-[80%] flex items-start gap-3">
-            <button
-              type="button"
-              onClick={() => playGoal(goal, "replay")}
-              className="mt-2 shrink-0 w-9 h-9 rounded-full bg-nl-amber-500/10 flex items-center justify-center text-nl-amber-500 hover:bg-nl-amber-500/20 transition-colors"
-              aria-label="Hear the goal again"
-              data-testid="v2-goal-replay"
-            >
-              <Volume2 size={18} />
-            </button>
-            <h1
-              className="font-nl-display italic text-[28px] leading-tight text-nl-ink cursor-pointer"
-              onClick={() => playGoal(goal, "replay")}
-            >
-              {focalEmphasis && goal.includes(focalEmphasis) ? (
-                <>
-                  {goal.split(focalEmphasis)[0]}
-                  <span className="text-nl-amber-500">{focalEmphasis}</span>
-                  {goal.split(focalEmphasis)[1]}
-                </>
-              ) : (
-                goal
-              )}
-            </h1>
-          </div>
-
-          {/* Center — focal interactive content. focalContent (if provided) replaces
-              the karaoke focal block, used during Try / Check assessment rendering. */}
-          <div className="flex-1 flex flex-col items-center justify-center relative">
-            {focalContent ? (
-              <div className="w-full flex justify-center">{focalContent}</div>
-            ) : (
-              <>
-                <KaraokeText
-                  text={focalText}
-                  audioRef={focalAudio}
-                  textClassName="text-[96px] font-bold leading-none tracking-tight"
-                  defaultSpeed={0.85}
-                />
-                {caption && (
-                  <p className="font-nl-reading text-[22px] text-nl-ink-secondary mt-4 text-center max-w-[60ch]">
-                    {caption}
-                  </p>
-                )}
-              </>
-            )}
-
-            {/* Cub Ari — illustrated companion in lower right of canvas */}
-            <div className="absolute bottom-0 right-0 w-40 h-40 pointer-events-none">
-              <AriCub />
-            </div>
-          </div>
-        </section>
+        ) : (
+          children
+        )}
       </main>
 
-      {/* Bottom chrome — affordances always reachable */}
-      <footer className="h-[80px] px-6 flex items-center justify-between">
-        <div className="flex gap-4">
-          <StuckButton onClick={onStuck} />
-          <BreakButton onClick={onBreak} />
-        </div>
-        <ReadyAdvanceButton onClick={onAdvance} disabled={!canAdvance} />
-      </footer>
+      {currentStep !== "done" && (
+        <footer className="relative z-20 flex min-h-[112px] items-end justify-between px-4 pb-4 sm:px-6">
+          <div className="flex gap-4">
+            <StuckButton onClick={props.onStuck} />
+            <BreakButton onClick={props.onBreak} />
+          </div>
+          {showAdvance && <ReadyAdvanceButton onClick={props.onAdvance} inviting={!isTalking} />}
+        </footer>
+      )}
     </div>
   );
 }

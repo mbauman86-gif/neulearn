@@ -1,30 +1,36 @@
 /**
  * AssessmentQuestion — renders a single assessment item from a lesson_instance.
  *
- * Supports the existing question types from `LessonInstanceAssessment.questions`:
- *   - "choice": tap one of N option cards
- *   - "yes_no": tap Yes or No
- *   - "number": tap one of small numeric tiles (0-10)
- *   - "text": (TODO) voice + free-text input — dictation route lands separately
+ * Tappable question types only ("choice", "yes_no", "number"). Typed questions with no
+ * options never reach the kid path; LessonPage filters them out.
  *
- * Calls `onSubmit(answer, isCorrect)` so the parent route can POST the attempt to the
- * server and advance / intervene accordingly.
- *
- * Visual fidelity: cream-raised tap cards with generous padding. NEVER bright red on
- * incorrect — flash a brief muted-terracotta tone, then let the parent route decide
- * what happens next. No shame.
+ * A miss is never a dead end. The tile settles back, Ari says "Good try" and speaks the
+ * hint, and the child picks again. When one tile is left, or after three misses, it glows
+ * and Ari says "Let's do this one together." That tap moves on and is not an answer, so
+ * it is reported through onTogether and never saved as an attempt.
  */
-import { useEffect, useRef, useState } from "react";
-import { Check, X, Volume2 } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Volume2 } from "lucide-react";
+import type { Countables } from "@shared/countables";
+import { optionAnswerMatches, questionOptions } from "@shared/answerMatch";
 import { useNarration } from "@/lib/useNarration";
+import { playSound } from "@/lib/playSounds";
+import { COUNT_WITH_ME, GOOD_TRY, LETS_DO_IT_TOGETHER, RIGHT_AFTER_RETRY, RIGHT_ANSWER, DID_IT_TOGETHER } from "@/lib/childCopy";
+import { AnswerTiles } from "./AnswerTiles";
+import { CountingObjects } from "./CountingObjects";
+import { KidButton } from "./KidButton";
+
+const MISSES_BEFORE_TOGETHER = 3;
 
 export interface AssessmentQuestionData {
   readonly questionId: string;
   readonly prompt: string;
   readonly type: "number" | "text" | "choice" | "yes_no";
-  readonly options?: ReadonlyArray<string>;
+  readonly options?: string[];
   readonly correctAnswer: string | number;
   readonly hint?: string;
+  /** Objects to touch and count for a small sum. */
+  readonly countables?: Countables;
   /** Optional per-question presentation. "picture" renders the options as picture
    * tiles. A lesson-level presentation prop (below) can turn this on for all items. */
   readonly presentation?: "picture" | "default";
@@ -32,10 +38,16 @@ export interface AssessmentQuestionData {
 
 export interface AssessmentQuestionProps {
   readonly question: AssessmentQuestionData;
-  /** Called when the kid submits an answer. parent posts the attempt + advances. */
+  /** Spoken before the prompt, for example "Your turn!" on the first question. */
+  readonly lead?: string;
+  /** Every real answer, right or not. The parent saves it and moves on when it is right. */
   readonly onSubmit: (answer: string, isCorrect: boolean) => void;
-  /** Disables interaction (e.g. while the parent is submitting the previous attempt). */
-  readonly disabled?: boolean;
+  /** The child tapped the glowing tile Ari helped with. Moves on, saves nothing. */
+  readonly onTogether: () => void;
+  /** Tiles already missed on this question, so help does not start it over. */
+  readonly missed: ReadonlyArray<string>;
+  /** Show the objects to count from the start. Otherwise they appear after a miss. */
+  readonly countFromStart: boolean;
   /** Picture lean (visible adapting): render the options as picture tiles for the
    * whole lesson. Options stay tappable and narrated. */
   readonly presentation?: "picture" | null;
@@ -44,246 +56,116 @@ export interface AssessmentQuestionProps {
   readonly autoReadOptions?: boolean;
   /** Tap lean: enlarge the tap targets / number tiles. */
   readonly bigTargets?: boolean;
+  /** Ari is showing something on top, so stay quiet. */
+  readonly paused?: boolean;
 }
 
-// A small, narrated picture for an option value (picture lean). Numbers become a
-// row of dots under the numeral; single letters show as a big glyph; a few common
-// words map to an emoji. Everything else keeps the word. Decorative only (aria
-// hidden) because the option button already carries the text + speaker.
-function OptionPicture({ value }: { value: string }) {
-  const trimmed = value.trim();
-  const asNum = Number(trimmed);
-  if (/^\d+$/.test(trimmed) && Number.isFinite(asNum) && asNum >= 0 && asNum <= 20) {
-    return (
-      <span className="flex flex-col items-center gap-1" aria-hidden>
-        <span className="text-[34px] leading-none font-bold">{trimmed}</span>
-        <span className="flex flex-wrap justify-center gap-1 max-w-[7rem]">
-          {Array.from({ length: asNum }).map((_, i) => (
-            <span key={i} className="w-2.5 h-2.5 rounded-full bg-nl-amber-500 inline-block" />
-          ))}
-        </span>
-      </span>
-    );
-  }
-  if (trimmed.length === 1 && /[a-zA-Z]/.test(trimmed)) {
-    return (
-      <span className="text-[40px] leading-none font-bold" aria-hidden>
-        {trimmed.toUpperCase()}
-      </span>
-    );
-  }
-  const emoji = WORD_EMOJI[trimmed.toLowerCase()];
-  if (emoji) {
-    return (
-      <span className="text-[40px] leading-none" aria-hidden>
-        {emoji}
-      </span>
-    );
-  }
-  return (
-    <span className="text-[30px] leading-tight font-bold text-center" aria-hidden>
-      {trimmed}
-    </span>
-  );
+/** The tiles for a question. A number question without options shows 0 to 10. */
+export function tilesFor(question: AssessmentQuestionData): string[] {
+  const options = questionOptions(question);
+  if (options.length === 0 && question.type === "number") return Array.from({ length: 11 }, (_, i) => String(i));
+  return options;
 }
 
-const WORD_EMOJI: Readonly<Record<string, string>> = {
-  cat: "🐱", hat: "🎩", dog: "🐶", sun: "☀️", pig: "🐷", bed: "🛏️", cup: "🥤",
-  puppy: "🐶", kitten: "🐱", bunny: "🐰", small: "🐭", big: "🐘", tall: "🦒",
-  fast: "🐆", apple: "🍎", star: "⭐", heart: "❤️", tree: "🌳", fish: "🐟",
-};
-
-function normalize(answer: unknown): string {
-  if (answer === null || answer === undefined) return "";
-  return String(answer).trim().toLowerCase();
-}
+const oneOf = (lines: ReadonlyArray<string>) => lines[Math.floor(Math.random() * lines.length)];
 
 export function AssessmentQuestion({
-  question,
-  onSubmit,
-  disabled,
-  presentation,
-  autoReadOptions,
-  bigTargets,
+  question, lead, onSubmit, onTogether, missed, countFromStart, presentation, autoReadOptions, bigTargets, paused = false,
 }: AssessmentQuestionProps) {
-  const [submittedAnswer, setSubmittedAnswer] = useState<string | null>(null);
-  const [submittedCorrect, setSubmittedCorrect] = useState<boolean | null>(null);
-  const { speak: play } = useNarration();
-  const promptPlayedFor = useRef<string | null>(null);
+  const { speak, speakSequence, stop } = useNarration();
+  const [right, setRight] = useState<string | null>(null);
+  const [reading, setReading] = useState<number | null>(null);
+  const spokenFor = useRef<string | null>(null);
+
+  const options = tilesFor(question);
+  const isRight = useCallback(
+    (option: string) => optionAnswerMatches(option, question.correctAnswer, options),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [question],
+  );
+  const answerTile = options.find(isRight) ?? null;
+  const needsHelp = (misses: number) => misses > 0 && (options.length - misses <= 1 || misses >= MISSES_BEFORE_TOGETHER);
+  const together = right === null && needsHelp(missed.length) ? answerTile : null;
 
   // Picture lean: render options as picture tiles (per-question flag or lesson-wide prop).
   const pictureMode = presentation === "picture" || question.presentation === "picture";
+  const showCounting = !!question.countables && (countFromStart || missed.length > 0);
 
-  // Auto-play the prompt the first time this question shows. Critical for non-readers:
-  // they hear the question without needing to decode it. Tapping the prompt or its
-  // speaker icon replays it.
+  // Speak the prompt the first time this question shows. Audio lean: then every option,
+  // each one lighting up as it is read. Narration is additive here, it never replaces
+  // the speakers on the tiles.
   useEffect(() => {
-    if (promptPlayedFor.current !== question.questionId) {
-      promptPlayedFor.current = question.questionId;
-      // Slight delay so the canvas-transition settles before audio fires.
-      const t = window.setTimeout(() => play(question.prompt), 250);
-      return () => window.clearTimeout(t);
-    }
-  }, [question.questionId, question.prompt, play]);
-
-  // Build the candidate options list from the question type.
-  const options: string[] = (() => {
-    if (question.type === "yes_no") return ["Yes", "No"];
-    if (question.type === "number" && !question.options) {
-      return ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10"];
-    }
-    return [...(question.options ?? [])];
-  })();
-
-  // Audio lean: after the prompt, read each option aloud in sequence. Staggered so
-  // each one finishes before the next begins. Narration is additive here, it never
-  // replaces the prompt narration or the per-option speaker buttons.
-  useEffect(() => {
-    if (!autoReadOptions || options.length === 0) return;
-    const timers = options.map((opt, i) =>
-      window.setTimeout(() => play(opt), 1400 + i * 1800),
-    );
-    return () => timers.forEach((t) => window.clearTimeout(t));
-    // Re-run per question only; options are derived from the question identity.
+    if (paused || spokenFor.current === question.questionId) return;
+    // Slight delay so the canvas-transition settles before audio fires.
+    const t = window.setTimeout(() => {
+      spokenFor.current = question.questionId;
+      const before = lead ? [lead] : [];
+      const after = together ? [LETS_DO_IT_TOGETHER] : countFromStart && question.countables ? [COUNT_WITH_ME] : [];
+      const read = autoReadOptions && !together ? options : [];
+      void speakSequence([...before, question.prompt, ...read, ...after], {
+        onLine: (i) => {
+          const n = i - before.length - 1;
+          setReading(n >= 0 && n < read.length ? n : null);
+        },
+      }).then(() => setReading(null));
+    }, 250);
+    return () => window.clearTimeout(t);
+    // Once per question; everything else is derived from the question identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [question.questionId, autoReadOptions]);
+  }, [question.questionId, paused]);
 
-  function handle(answer: string) {
-    if (disabled || submittedAnswer !== null) return;
-    const isCorrect = normalize(answer) === normalize(question.correctAnswer);
-    setSubmittedAnswer(answer);
-    setSubmittedCorrect(isCorrect);
-    onSubmit(answer, isCorrect);
+  function pick(option: string) {
+    if (right !== null) return;
+    stop();
+    setReading(null);
+    if (together) {
+      setRight(option);
+      playSound.right();
+      speak(DID_IT_TOGETHER);
+      onTogether();
+      return;
+    }
+    if (isRight(option)) {
+      setRight(option);
+      playSound.right();
+      speak(missed.length > 0 ? RIGHT_AFTER_RETRY : oneOf(RIGHT_ANSWER));
+      onSubmit(option, true);
+      return;
+    }
+    playSound.tryAgain();
+    const lines = [oneOf(GOOD_TRY), question.hint ?? ""];
+    if (needsHelp(missed.length + 1)) lines.push(LETS_DO_IT_TOGETHER);
+    void speakSequence(lines);
+    onSubmit(option, false);
   }
 
   return (
-    <div
-      className="flex flex-col items-center gap-6 w-full max-w-xl"
-      data-testid="v2-assessment-question"
-    >
-      <div className="flex items-start gap-3 max-w-[32ch]">
-        <button
-          type="button"
-          onClick={() => play(question.prompt, "replay")}
-          className="mt-1 shrink-0 w-9 h-9 rounded-full bg-nl-amber-500/10 flex items-center justify-center text-nl-amber-500 hover:bg-nl-amber-500/20 transition-colors"
-          aria-label="Hear the question again"
+    <div className="flex w-full flex-col items-center gap-4 sm:gap-5" data-testid="v2-assessment-question" data-misses={missed.length}>
+      <div className="flex max-w-3xl items-center gap-4 rounded-[36px] bg-kp-cream py-3 pl-3 pr-6 shadow-md">
+        <KidButton
+          label="Hear the question again"
+          tone="speaker"
+          onClick={() => speak(question.prompt, "replay")}
           data-testid="v2-assessment-prompt-replay"
         >
-          <Volume2 size={18} />
-        </button>
-        <p
-          className="font-nl-reading text-[24px] sm:text-[28px] leading-relaxed text-nl-ink text-center cursor-pointer select-none"
-          style={{ wordSpacing: "0.05em", letterSpacing: "0.01em" }}
-          onClick={() => play(question.prompt, "replay")}
-        >
-          {question.prompt}
-        </p>
+          <Volume2 size={32} strokeWidth={2.6} aria-hidden />
+        </KidButton>
+        <p className="font-kp-learn text-[24px] sm:text-[34px] font-bold leading-tight text-kp-ink">{question.prompt}</p>
       </div>
 
-      {options.length > 0 && (
-        <div
-          className={`grid gap-3 w-full ${
-            options.length <= 3 ? "grid-cols-1" : "grid-cols-2 sm:grid-cols-3"
-          }`}
-        >
-          {options.map((opt, i) => {
-            const isThisSubmitted = submittedAnswer === opt;
-            const showCorrect = isThisSubmitted && submittedCorrect === true;
-            const showWrong = isThisSubmitted && submittedCorrect === false;
-            const isOtherSubmitted = submittedAnswer !== null && !isThisSubmitted;
+      {showCounting && question.countables && <CountingObjects countables={question.countables} />}
 
-            const sizeClass = pictureMode
-              ? "px-6 py-6 min-h-[8rem] text-[20px] sm:text-[22px]"
-              : bigTargets
-                ? "px-8 py-8 min-h-[6rem] text-[24px] sm:text-[28px]"
-                : "px-6 py-5 text-[20px] sm:text-[22px]";
-            const baseClass =
-              `relative bg-nl-raised border-2 rounded-[1.5rem] ${sizeClass} font-nl-reading font-medium text-nl-ink transition-all hover:scale-[1.02] active:scale-[0.98] disabled:cursor-not-allowed`;
-
-            const stateClass = showCorrect
-              ? "border-nl-moss-500 bg-nl-moss-500/10"
-              : showWrong
-                ? "border-nl-error bg-nl-error/10"
-                : isOtherSubmitted
-                  ? "border-black/5 opacity-50"
-                  : "border-black/5 hover:border-nl-amber-500/40";
-
-            return (
-              <div key={`${opt}-${i}`} className="relative">
-                <button
-                  type="button"
-                  onClick={() => handle(opt)}
-                  disabled={disabled || submittedAnswer !== null}
-                  className={`${baseClass} ${stateClass} pl-14`}
-                  data-testid={`v2-assessment-option-${i}`}
-                  data-presentation={pictureMode ? "picture" : "default"}
-                >
-                  {pictureMode ? (
-                    <span className="flex flex-col items-center gap-2">
-                      <OptionPicture value={opt} />
-                      <span className="block text-[16px] text-nl-ink-secondary">{opt}</span>
-                    </span>
-                  ) : (
-                    <span className="block">{opt}</span>
-                  )}
-                  {showCorrect && (
-                    <Check
-                      size={20}
-                      className="absolute top-2 right-2 text-nl-moss-500"
-                      aria-label="Correct"
-                    />
-                  )}
-                  {showWrong && (
-                    <X
-                      size={20}
-                      className="absolute top-2 right-2 text-nl-error"
-                      aria-label="Not quite"
-                    />
-                  )}
-                </button>
-                {/* Speaker icon — tap to hear the option without committing. Sits on
-                    top of the option button (its own click target). Critical for
-                    non-readers who need to hear each choice before picking. */}
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    play(opt, "replay");
-                  }}
-                  disabled={disabled}
-                  className="absolute top-1/2 -translate-y-1/2 left-3 w-9 h-9 rounded-full bg-nl-amber-500/10 hover:bg-nl-amber-500/25 flex items-center justify-center text-nl-amber-500 transition-colors"
-                  aria-label={`Hear option: ${opt}`}
-                  data-testid={`v2-assessment-option-${i}-speaker`}
-                >
-                  <Volume2 size={16} />
-                </button>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Text input for "text" questions — minimal placeholder, voice input lands later. */}
-      {question.type === "text" && (
-        <input
-          type="text"
-          disabled={disabled || submittedAnswer !== null}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && e.currentTarget.value.trim()) {
-              handle(e.currentTarget.value.trim());
-            }
-          }}
-          placeholder="Type your answer and press Enter"
-          className="w-full max-w-md px-4 py-3 rounded-xl border-2 border-black/10 bg-nl-raised font-nl-reading text-[20px] focus:outline-none focus:border-nl-amber-500"
-          data-testid="v2-assessment-text-input"
-        />
-      )}
-
-      {submittedAnswer !== null && question.hint && submittedCorrect === false && (
-        <p className="font-nl-reading italic text-[16px] text-nl-ink-secondary text-center max-w-[40ch]">
-          Hint: {question.hint}
-        </p>
-      )}
+      <AnswerTiles
+        options={options}
+        missed={missed}
+        right={right}
+        together={together}
+        reading={reading}
+        pictureMode={pictureMode}
+        bigTargets={bigTargets ?? false}
+        disabled={right !== null}
+        onPick={pick}
+      />
     </div>
   );
 }

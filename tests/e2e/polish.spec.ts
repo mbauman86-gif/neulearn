@@ -1,7 +1,6 @@
-import os from "node:os";
 import path from "node:path";
-import fs from "node:fs/promises";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { openDb, seedFamily } from "./helpers";
 
 /**
  * Phase 0 polish checks (see /workspace/neulearn/phase0-evidence/polish/polish-acceptance.md).
@@ -12,12 +11,9 @@ import { test, expect, type Page, type APIRequestContext } from "@playwright/tes
  *   POL-b: once a child has completed a lesson, the parent journey panel reflects real
  *          progress and never says "begins their first lesson".
  *
- * Child-side checks reuse the Elijah fixture seeded by tests/setup/e2eGlobalSetup.ts
- * (device roster + child + fresh queue + pre-warmed audio cache). The parent-side check
- * signs up its own fresh parent so it does not depend on fixture internals.
+ * Each check has its own child and parent, so neither depends on what another spec has
+ * already finished.
  */
-
-const FIXTURE_PATH = path.join(os.tmpdir(), "neulearn-e2e-fixture.json");
 
 // Screenshots land next to the acceptance doc as evidence. Playwright creates the dir.
 const EVIDENCE_DIR = "/workspace/neulearn/phase0-evidence/polish";
@@ -44,8 +40,14 @@ const JARGON = [
 
 const CARD_SECTIONS = ["core", "review", "apply", "devotional"] as const;
 
-async function readFixture(): Promise<Fixture> {
-  return JSON.parse(await fs.readFile(FIXTURE_PATH, "utf-8"));
+async function makeFixture(): Promise<Fixture> {
+  const db = await openDb();
+  try {
+    const { child } = await seedFamily(db, { name: "Elijah", faithMode: "FAITH_FORWARD" });
+    return { childId: child.id, username: child.username, pin: child.pin, name: child.name };
+  } finally {
+    await db.end();
+  }
 }
 
 async function loginAsChild(page: Page, fixture: Fixture) {
@@ -69,7 +71,7 @@ async function loginAsChild(page: Page, fixture: Fixture) {
 }
 
 test("POL-a + POL-c: child login shows no welcome toast and kid-facing Today titles", async ({ page }) => {
-  const fixture = await readFixture();
+  const fixture = await makeFixture();
   await loginAsChild(page, fixture);
 
   // Let the login-success window pass; the old success toast would have appeared and

@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import { KP } from "./client/src/lib/kpColors";
 
 export default {
   darkMode: ["class"],
@@ -112,6 +113,10 @@ export default {
         // Reserved Faith Lens color — appears NOWHERE else in the system.
         "nl-faith": "#D6A85B",
         "nl-error": "#A14A3A",
+
+        // Kid play tokens (login, island, lesson, challenge). See the note at the top of
+        // .stitch/DESIGN.md. Older screens keep nl-*.
+        ...Object.fromEntries(Object.entries(KP).map(([name, hex]) => [`kp-${name}`, hex])),
       },
       fontFamily: {
         sans: ["var(--font-sans)"],
@@ -124,6 +129,9 @@ export default {
         "nl-display": ["Newsreader", "Georgia", "serif"],
         "nl-body": ["Inter", "system-ui", "sans-serif"],
         "nl-reading": ["'Atkinson Hyperlegible'", "Inter", "system-ui", "sans-serif"],
+        // Kid play: Nunito for labels, Atkinson for what is being learned.
+        kp: ["Nunito", "Quicksand", "system-ui", "sans-serif"],
+        "kp-learn": ["'Atkinson Hyperlegible'", "Nunito", "system-ui", "sans-serif"],
       },
       keyframes: {
         "accordion-down": {
@@ -134,10 +142,42 @@ export default {
           from: { height: "var(--radix-accordion-content-height)" },
           to: { height: "0" },
         },
+        "kp-bob": { "0%, 100%": { transform: "translateY(0)" }, "50%": { transform: "translateY(-6px)" } },
+        "kp-sway": { "0%, 100%": { transform: "rotate(-2deg)" }, "50%": { transform: "rotate(2deg)" } },
+        "kp-drift": { "0%, 100%": { transform: "translateX(0)" }, "50%": { transform: "translateX(18px)" } },
+        "kp-wave": { "0%, 100%": { transform: "rotate(-8deg)" }, "50%": { transform: "rotate(14deg)" } },
+        "kp-talk": { "0%, 100%": { transform: "scaleY(1)" }, "50%": { transform: "scaleY(0.45)" } },
+        "kp-breathe": { "0%, 100%": { transform: "scale(1)" }, "50%": { transform: "scale(1.03)" } },
+        "kp-glow": { "0%, 100%": { opacity: "0.45", transform: "scale(1)" }, "50%": { opacity: "0.9", transform: "scale(1.08)" } },
+        "kp-pop": { "0%": { transform: "scale(0)" }, "65%": { transform: "scale(1.18)" }, "100%": { transform: "scale(1)" } },
+        "kp-grow": { "0%": { transform: "scaleY(0.3)" }, "60%": { transform: "scaleY(1.12)" }, "100%": { transform: "scaleY(1)" } },
+        "kp-bounce": { "0%, 100%": { transform: "translateY(0)" }, "35%": { transform: "translateY(-16px)" }, "70%": { transform: "translateY(-5px)" } },
+        "kp-wiggle": { "0%, 100%": { transform: "translateX(0)" }, "20%, 60%": { transform: "translateX(-9px)" }, "40%, 80%": { transform: "translateX(9px)" } },
+        "kp-fade": { from: { opacity: "0" }, to: { opacity: "1" } },
+        "kp-fly": { "0%": { transform: "translate(var(--kp-fx, 0), var(--kp-fy, 0)) rotate(0deg)" }, "100%": { transform: "translate(0, 0) rotate(0deg)" } },
+        "kp-fall": { "0%": { transform: "translateY(-100vh) rotate(-260deg)" }, "100%": { transform: "translateY(0) rotate(0deg)" } },
+        "kp-rise": { "0%": { transform: "translateY(90vh)" }, "100%": { transform: "translateY(0)" } },
+        "kp-flutter": { "0%": { transform: "translate(-30vw, 60vh)" }, "35%": { transform: "translate(9vw, 22vh)" }, "70%": { transform: "translate(-8vw, 8vh)" }, "100%": { transform: "translate(0, 0)" } },
       },
       animation: {
         "accordion-down": "accordion-down 0.2s ease-out",
         "accordion-up": "accordion-up 0.2s ease-out",
+        "kp-bob": "kp-bob 2.6s ease-in-out infinite",
+        "kp-sway": "kp-sway 4s ease-in-out infinite",
+        "kp-drift": "kp-drift 14s ease-in-out infinite",
+        "kp-wave": "kp-wave 1.1s ease-in-out infinite",
+        "kp-talk": "kp-talk 0.32s ease-in-out infinite",
+        "kp-breathe": "kp-breathe 3.4s ease-in-out infinite",
+        "kp-glow": "kp-glow 1.8s ease-in-out infinite",
+        "kp-pop": "kp-pop 0.45s ease-out both",
+        "kp-grow": "kp-grow 0.9s ease-out both",
+        "kp-bounce": "kp-bounce 0.7s ease-out",
+        "kp-wiggle": "kp-wiggle 0.45s ease-in-out",
+        "kp-fade": "kp-fade 0.35s ease-out both",
+        "kp-fly": "kp-fly 2.6s ease-in-out both",
+        "kp-fall": "kp-fall 2.8s ease-out both",
+        "kp-rise": "kp-rise 3s ease-out both",
+        "kp-flutter": "kp-flutter 2.9s ease-out both",
       },
     },
   },
