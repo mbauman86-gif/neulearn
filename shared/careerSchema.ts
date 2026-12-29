@@ -177,6 +177,12 @@ export const careerEvidence = pgTable("career_evidence", {
   createdAt: createdAt(),
 }, (table) => ({
   clientKeyIdx: uniqueIndex("career_evidence_client_key_idx").on(table.clientKey),
+  // One live field sign-off per person, skill, day and job. A manager who fills
+  // the same sign-off in again as a new form cannot save it twice. Voided rows
+  // are left out, so a mistake that was voided can be recorded again.
+  fieldOnceIdx: uniqueIndex("career_evidence_field_once_idx")
+    .on(table.membershipId, table.competencyId, table.observedOn, table.jobRef)
+    .where(sql`${table.kind} = 'FIELD' AND ${table.voidedAt} IS NULL`),
   memberIdx: index("career_evidence_member_idx").on(table.membershipId, table.competencyId),
 }));
 

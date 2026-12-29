@@ -108,3 +108,7 @@ Run on December 28, 2026 with `npm test`: 57 of 57 tests pass, 21 existing and 3
 | 13 to 16. Checks with real people | Not run |
 
 The pages compile and bundle, but no one has clicked through them in a browser or on an iPad yet. The seed is tested as a function against the test database. The command line form above has not been run.
+
+## Duplicate sign-off fix (December 29, 2026)
+
+Before, a manager who filled in the same sign-off again as a new form saved a second record, because each new form gets a new submission key. Now there is one live field sign-off per person, skill, day and job, enforced by the partial unique index `career_evidence_field_once_idx` (voided rows are left out, so a voided mistake can be recorded again). A repeat gets a 200 reply with `duplicate: true`, `alreadyRecorded: true` and a plain `message`, and nothing new is saved or logged. If the repeat has a different decision, the first record stays and the message says to void it first if it is wrong. The manager page shows "Already recorded" with that message. Sign-offs on a different job, day or skill still save as before. `npm test`: 64 of 64 pass (57 before plus 7 new). `npx tsc`: the same 20 errors as before.

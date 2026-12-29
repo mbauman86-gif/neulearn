@@ -509,6 +509,94 @@ describe("check 8: sending twice creates one record", () => {
   });
 });
 
+describe("known gap: the same sign-off filled in again as a new form", () => {
+  const fieldRows = (world: World) => db.select().from(careerEvidence).where(and(
+    eq(careerEvidence.membershipId, world.tech.id), eq(careerEvidence.kind, "FIELD")));
+
+  it("saves one record and answers kindly when the same sign-off comes in with a new key", async () => {
+    const world = await buildCompany();
+    const manager = await login(world.manager);
+    const first = await signOff(manager, signoffForm(world));
+    expect(first.status).toBe(201);
+
+    const again = await signOff(manager, signoffForm(world, { jobRef: "job-1" }));
+    expect(again.status).toBe(200);
+    expect(again.body).toMatchObject({
+      duplicate: true, alreadyRecorded: true, evidenceId: first.body.evidenceId, recordedDecision: "MEETS_STANDARD",
+    });
+    expect(again.body.message).toMatch(/^Already recorded/);
+
+    const rows = await fieldRows(world);
+    expect(rows).toHaveLength(1);
+    expect(await db.select().from(careerSignoffs).where(eq(careerSignoffs.evidenceId, rows[0].id))).toHaveLength(1);
+    expect(await db.select().from(careerAuditLog).where(eq(careerAuditLog.companyId, world.company.id))).toHaveLength(1);
+  });
+
+  it("keeps the first record when the new form has a different decision, and says so", async () => {
+    const world = await buildCompany();
+    const manager = await login(world.manager);
+    const first = await signOff(manager, signoffForm(world));
+    const changed = await signOff(manager, signoffForm(world, { decision: "NOT_YET", note: "Needs another ride" }));
+    expect(changed.status).toBe(200);
+    expect(changed.body).toMatchObject({ duplicate: true, evidenceId: first.body.evidenceId, recordedDecision: "MEETS_STANDARD" });
+    expect(changed.body.message).toContain("void it first");
+    const rows = await fieldRows(world);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].result).toBe("PASS");
+  });
+
+  it("treats the same person, skill, day and job signed by a second signer as already recorded", async () => {
+    const world = await buildCompany();
+    const first = await signOff(await login(world.manager), signoffForm(world));
+    const other = await signOff(await login(world.approver), signoffForm(world));
+    expect(other.status).toBe(200);
+    expect(other.body.evidenceId).toBe(first.body.evidenceId);
+    expect(await fieldRows(world)).toHaveLength(1);
+  });
+
+  it("saves one record when two new forms for the same sign-off arrive together", async () => {
+    const world = await buildCompany();
+    const manager = await login(world.manager);
+    const both = await Promise.all([signOff(manager, signoffForm(world)), signOff(manager, signoffForm(world))]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 201]);
+    expect(await fieldRows(world)).toHaveLength(1);
+  });
+
+  it("still saves sign-offs on a different job, a different day or a different skill", async () => {
+    const world = await buildCompany();
+    const manager = await login(world.manager);
+    expect((await signOff(manager, signoffForm(world))).status).toBe(201);
+    expect((await signOff(manager, signoffForm(world, { jobRef: "JOB-2" }))).status).toBe(201);
+    expect((await signOff(manager, signoffForm(world, { observedOn: "2027-02-02" }))).status).toBe(201);
+    expect((await signOff(manager, signoffForm(world, { competencyId: world.competencies[1].id }))).status).toBe(201);
+    expect(await fieldRows(world)).toHaveLength(4);
+  });
+
+  it("lets a sign-off be recorded again after the earlier one was voided", async () => {
+    const world = await buildCompany();
+    const manager = await login(world.manager);
+    const first = await signOff(manager, signoffForm(world));
+    const voided = await manager.post(`/api/career/manager/evidence/${first.body.evidenceId}/void`).send({ reason: "Wrong job number" });
+    expect(voided.status).toBe(200);
+    const again = await signOff(manager, signoffForm(world));
+    expect(again.status).toBe(201);
+    expect(again.body.duplicate).toBe(false);
+    expect(await fieldRows(world)).toHaveLength(2);
+  });
+
+  it("is enforced by the database itself", async () => {
+    const world = await buildCompany();
+    const first = await signOff(await login(world.manager), signoffForm(world));
+    const [row] = await db.select().from(careerEvidence).where(eq(careerEvidence.id, first.body.evidenceId));
+    const { id, createdAt, ...copy } = row;
+    const failure = await db.insert(careerEvidence).values({ ...copy, clientKey: key() }).then(() => null, (e) => e);
+    expect(failure, "the database should refuse a second live copy").not.toBeNull();
+    const cause = failure.cause ?? failure;
+    expect(cause.code).toBe("23505");
+    expect(cause.constraint).toBe("career_evidence_field_once_idx");
+  });
+});
+
 describe("check 9: voided evidence", () => {
   it("stops counting, stays in history, and is logged", async () => {
     const world = await buildCompany();

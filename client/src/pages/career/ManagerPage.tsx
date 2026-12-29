@@ -55,8 +55,11 @@ function SignoffForm({ team }: { team: Team }) {
     setError("");
     try {
       // The decision is part of the key: changing your mind after a failed send is a new form.
-      await careerRequest("/manager/signoffs", { ...form, decision, clientKey: `${form.clientKey}-${decision}` });
-      toast({ title: "Sign-off saved" });
+      const saved = await careerRequest<{ duplicate: boolean; alreadyRecorded?: boolean; message?: string }>(
+        "/manager/signoffs", { ...form, decision, clientKey: `${form.clientKey}-${decision}` });
+      toast(saved.alreadyRecorded
+        ? { title: "Already recorded", description: saved.message }
+        : { title: "Sign-off saved" });
       setForm({ ...blank, clientKey: newClientKey() });
       await queryClient.invalidateQueries({ queryKey: ["career"] });
     } catch (err) {

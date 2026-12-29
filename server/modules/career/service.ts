@@ -483,6 +483,40 @@ async function findSavedSignoff(q: Queryable, actor: CareerActor, input: Signoff
   return { duplicate: true, evidenceId: evidence.id };
 }
 
+const sayDecision = (decision: CareerSignoffDecision | null | undefined) =>
+  decision === "NOT_YET" ? "Not yet" : "Meets standard";
+
+/**
+ * The live field sign-off already saved for this person, skill, day and job, or
+ * undefined. A new form has a new key, so the key alone cannot catch a manager
+ * filling in the same sign-off again. Voided rows do not count.
+ */
+async function findRecordedSignoff(q: Queryable, input: SignoffInput) {
+  const [row] = await q.select({ evidence: careerEvidence, signoff: careerSignoffs })
+    .from(careerEvidence)
+    .leftJoin(careerSignoffs, eq(careerSignoffs.evidenceId, careerEvidence.id))
+    .where(and(
+      eq(careerEvidence.kind, "FIELD"),
+      eq(careerEvidence.membershipId, input.membershipId),
+      eq(careerEvidence.competencyId, input.competencyId),
+      eq(careerEvidence.observedOn, input.observedOn),
+      eq(careerEvidence.jobRef, input.jobRef),
+      isNull(careerEvidence.voidedAt),
+    ));
+  if (!row) return undefined;
+  const recorded = row.signoff?.decision ?? (row.evidence.result === "NOT_YET" ? "NOT_YET" : "MEETS_STANDARD");
+  const message = recorded === input.decision
+    ? `Already recorded: this sign-off (job ${input.jobRef} on ${input.observedOn}, ${sayDecision(recorded)}) was saved before, so nothing new was added.`
+    : `Already recorded: job ${input.jobRef} on ${input.observedOn} was already signed off as ${sayDecision(recorded)}. Nothing new was added. If that record is wrong, void it first and then record this one.`;
+  return {
+    duplicate: true,
+    alreadyRecorded: true,
+    evidenceId: row.evidence.id,
+    recordedDecision: recorded,
+    message,
+  };
+}
+
 export async function recordSignoff(actor: CareerActor, input: SignoffInput) {
   if (input.membershipId === actor.member.id) {
     throw new CareerError(403, "You cannot sign off on your own work");
@@ -512,6 +546,9 @@ export async function recordSignoff(actor: CareerActor, input: SignoffInput) {
 
   return db.transaction(async (tx) => {
     await lockMember(tx, person.id);
+    // Checked after the lock, so two copies sent at once are handled one after the other.
+    const recorded = await findRecordedSignoff(tx, input);
+    if (recorded) return recorded;
     const [created] = await tx.insert(careerEvidence).values({
       membershipId: person.id,
       competencyId: competency.id,
