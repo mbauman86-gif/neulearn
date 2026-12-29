@@ -236,7 +236,7 @@ describe("kid play routes", () => {
         expect(await db.select().from(devotionals).where(eq(devotionals.childId, child.id))).toHaveLength(0);
 
         await db.insert(devotionals).values({
-          childId: child.id, date: day(), grade: "K", faithMode, scriptureReference: "a", scriptureText: "b",
+          childId: child.id, date: day(), grade: "K", faithMode, scriptureReference: QUIET_HILL_VERSES[0].scriptureReference, scriptureText: QUIET_HILL_VERSES[0].scriptureText,
           title: "c", explanation: "d", reflection: "e",
         } as any);
         expect((await child.agent.get(`/api/world/${child.id}/quiet-hill`)).body).toMatchObject({ source: "devotional", title: "c" });
