@@ -21,7 +21,7 @@ import { communityRouter } from "./modules/community/routes";
 import { aiTutorRouter } from "./modules/ai-tutor/routes";
 import { authRouter } from "./modules/auth/routes";
 import { worldRouter } from "./modules/world/routes";
-import { withRepairedGoal } from "@shared/lessonGoal";
+import { withKidFacingGoal, withRepairedGoal } from "@shared/lessonGoal";
 import { withCountables } from "@shared/countables";
 import { isTappable, optionAnswerMatches, questionOptions } from "@shared/answerMatch";
 import { PLAY_SIGNAL_TYPES } from "@shared/play";
@@ -1865,7 +1865,7 @@ CRITICAL REQUIREMENTS:
       }
       
       const lessons = await storage.getTodaysLessonsForChild(childId);
-      res.json(lessons.map(withRepairedGoal));
+      res.json(lessons.map(withKidFacingGoal));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -1887,7 +1887,7 @@ CRITICAL REQUIREMENTS:
       }
       
       const lessons = await storage.getAllLessonsForChild(childId);
-      res.json(lessons.map(withRepairedGoal));
+      res.json(lessons.map(withKidFacingGoal));
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -1922,7 +1922,7 @@ CRITICAL REQUIREMENTS:
         ...lesson.assessment,
         questions: lesson.assessment.questions.map(withCountables),
       };
-      res.json({ ...withRepairedGoal(lesson), assessment, adaptation: adaptationHints(adaptState) });
+      res.json({ ...withKidFacingGoal(lesson), assessment, adaptation: adaptationHints(adaptState) });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -2767,7 +2767,7 @@ Does the child's answer meet the criteria?`
       const skippedLessons = await storage.getSkippedLessonsForChild(childId);
       
       res.json({
-        skippedLessons: skippedLessons.map(withRepairedGoal),
+        skippedLessons: skippedLessons.map(withKidFacingGoal),
         count: skippedLessons.length,
       });
     } catch (error: any) {
@@ -2964,12 +2964,34 @@ Does the child's answer meet the criteria?`
     };
   }
 
+  // The family a session belongs to: the parent account, or the parent of the signed-in child.
+  async function sessionFamilyId(req: any): Promise<string | null> {
+    if (req.session?.userId && !req.session?.childId) return req.session.userId;
+    const childId = req.session?.childId;
+    if (childId) {
+      const child = await storage.getChildById(childId);
+      if (child) return child.parentId;
+    }
+    return req.session?.userId ?? null;
+  }
+
+  async function grantClipToSessionFamily(req: any, cacheId: string | undefined) {
+    const familyId = await sessionFamilyId(req);
+    if (familyId && cacheId) await storage.grantAudioCacheToFamily(cacheId, familyId);
+  }
+
   // GET /api/audio-cache/:id, fetch a cached audio + timestamps payload by id.
   // Consumed by the v2 KaraokeText component (client/src/hooks/useKaraoke.ts).
   app.get("/api/audio-cache/:id", requireAuth, async (req: any, res) => {
     try {
       const cached = await storage.getAudioCacheById(req.params.id);
       if (!cached) return res.status(404).json({ error: "Audio not found" });
+
+      // Family privacy: a clip is only served to a family that was served it before.
+      const familyId = await sessionFamilyId(req);
+      if (!familyId || !(await storage.familyHasAudioCacheGrant(cached.id, familyId))) {
+        return res.status(404).json({ error: "Audio not found" });
+      }
 
       const audioBase64 = cached.audioUrl.startsWith("data:audio/mpeg;base64,")
         ? cached.audioUrl.slice("data:audio/mpeg;base64,".length)
@@ -3043,6 +3065,7 @@ Does the child's answer meet the criteria?`
         return res.status(413).json({ error: "Text too long (max 4000 chars)" });
       }
       const result = await synthesizeAndCache(text, { voice, speed });
+      await grantClipToSessionFamily(req, result.cacheId);
       res.json({
         id: result.cacheId,
         audio: result.audioBase64,
@@ -3219,6 +3242,7 @@ Does the child's answer meet the criteria?`
       }
 
       const result = await synthesizeAndCache(text);
+      await grantClipToSessionFamily(req, result.cacheId);
       res.json({
         audio: result.audioBase64,
         audioType: "audio/mpeg",

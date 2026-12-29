@@ -105,3 +105,51 @@ export function repairLessonGoal(
 export function withRepairedGoal<T extends { goal: string | null; objective: string }>(lesson: T): T {
   return { ...lesson, goal: repairLessonGoal(lesson.goal, lesson.objective) };
 }
+
+// ---- Kid-facing goals ----
+// The goal is spoken and shown to the child on the lesson's first screen. Built from the
+// skill description it can carry adult standards wording ("read simple emergent-reader
+// texts with purpose"). For the child, the goal is written from the kid-facing skill name
+// instead (shared/kidSkillNames.ts), the same name the island signs use.
+
+import { KID_SKILL_NAMES, kidSkillName } from "./kidSkillNames";
+
+// Standards words that must never be spoken or shown to a child in a goal.
+export const ADULT_GOAL_WORDING =
+  /\b(emergent|cardinality|phoneme\w*|phonological|phonics|prosody|correspondence|comprehension|multisyllabic|affixes|onsets?|rimes?|medial|decode|decoding|fluently|fluency|grade-level|informational|morphology|with prompting|CCSS\S*)\b/i;
+
+function goalFromKidName(kidName: string): string {
+  const name = kidName.trim();
+  const first = name.split(/\s+/)[0]?.toLowerCase() ?? "";
+  const lower = lowerFirst(name);
+  if (VERB_OPENERS.has(first) || ADVERB_OPENERS.has(first)) return `Today you will learn to ${lower}.`;
+  return `Today you will practice ${lower}.`;
+}
+
+/**
+ * The goal a child sees and hears. Uses the kid-facing skill name when the skill has one.
+ * Otherwise keeps a repaired goal unless it still carries adult standards wording, in
+ * which case it falls back to a cleaned kid name or a plain sentence.
+ */
+export function kidFacingLessonGoal(lesson: {
+  goal: string | null;
+  objective: string;
+  targetSkillName?: string | null;
+  subject?: string | null;
+}): string | null {
+  const repaired = repairLessonGoal(lesson.goal, lesson.objective);
+  const skill = lesson.targetSkillName ?? "";
+  if (skill && KID_SKILL_NAMES[skill]) return goalFromKidName(KID_SKILL_NAMES[skill]);
+  if (repaired && !ADULT_GOAL_WORDING.test(repaired)) return repaired;
+  if (!repaired && !lesson.objective) return repaired;
+  const kid = kidSkillName(skill || undefined, lesson.subject ?? undefined, lesson.objective);
+  if (kid && !ADULT_GOAL_WORDING.test(kid) && kid !== "Today's activity") return goalFromKidName(kid);
+  return "Today you will learn something new.";
+}
+
+/** The same lesson with a kid-friendly goal, for anything a child sees or hears. */
+export function withKidFacingGoal<
+  T extends { goal: string | null; objective: string; targetSkillName?: string | null; subject?: string | null },
+>(lesson: T): T {
+  return { ...lesson, goal: kidFacingLessonGoal(lesson) };
+}

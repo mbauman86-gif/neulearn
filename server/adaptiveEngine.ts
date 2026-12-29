@@ -15,7 +15,7 @@ import {
 } from "@shared/schema";
 import { z } from "zod";
 import { fallbackCheckForDifficulty, pickBankTierForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
-import { buildLessonGoal, collapseDoubledLearn } from "@shared/lessonGoal";
+import { buildLessonGoal, collapseDoubledLearn, kidFacingLessonGoal } from "@shared/lessonGoal";
 
 // Using Replit's AI Integrations service for OpenAI-compatible API access
 const openai = new OpenAI({
@@ -289,7 +289,7 @@ export class AdaptiveEngine {
       modeUsed: mode,
       subject,
       title: lessonContent.title,
-      goal: collapseDoubledLearn(lessonContent.goal),
+      goal: kidFacingLessonGoal({ goal: collapseDoubledLearn(lessonContent.goal), objective, targetSkillName }) ?? buildLessonGoal(objective),
       objective,
       targetSkillName,
       steps,
@@ -441,7 +441,7 @@ export class AdaptiveEngine {
       modeUsed: mode,
       subject: chosenSubject,
       title: lessonContent.title,
-      goal: collapseDoubledLearn(lessonContent.goal),
+      goal: kidFacingLessonGoal({ goal: collapseDoubledLearn(lessonContent.goal), objective, targetSkillName }) ?? buildLessonGoal(objective),
       objective,
       targetSkillName,
       steps,

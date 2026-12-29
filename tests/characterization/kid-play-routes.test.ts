@@ -129,8 +129,11 @@ describe("kid play routes", () => {
     it("fixes the doubled word on read and on create", async () => {
       const child = await makeChild();
       const objective = "Learn to share toys and materials with friends";
-      const fixed = "Today you will learn to share toys and materials with friends.";
-      const stored = await addLesson(child.id, { objective, goal: `Today you will learn ${objective.toLowerCase()}.` });
+      // The child hears the kid-facing skill name, not the curriculum description.
+      const fixed = "Today you will practice sharing with friends.";
+      const stored = await addLesson(child.id, {
+        objective, targetSkillName: "Sharing with Others", goal: `Today you will learn ${objective.toLowerCase()}.`,
+      });
       expect((await child.agent.get(`/api/adaptive/lessons/${stored.id}`)).body.goal).toBe(fixed);
       expect((await child.agent.get(`/api/adaptive/lessons/today/${child.id}`)).body[0].goal).toBe(fixed);
       expect((await child.agent.get(`/api/adaptive/lessons/all/${child.id}`)).body[0].goal).toBe(fixed);
@@ -139,6 +142,7 @@ describe("kid play routes", () => {
       const made = await child.agent.post("/api/adaptive/lessons/generate")
         .send({ childId: child.id, subject: "CHARACTER", skillId: sharing.id });
       expect(made.body.goal).toBe(fixed);
+      expect((await child.agent.get(`/api/adaptive/lessons/${made.body.id}`)).body.goal).toBe(fixed);
     });
 
     it("never saves a wrong tile as right, on any try", async () => {
