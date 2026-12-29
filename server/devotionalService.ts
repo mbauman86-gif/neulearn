@@ -1,7 +1,7 @@
 import OpenAI from "openai";
 import { storage } from "./storage";
 import {
-  DEFAULT_QUIET_HILL_ACTIVITY, QUIET_HILL_TRANSLATION, QUIET_HILL_VERSES, isFaithMode, quietHillVerseFor, type QuietHillDay,
+  DEFAULT_QUIET_HILL_ACTIVITY, QUIET_HILL_TRANSLATION, QUIET_HILL_VERSES, isFaithMode, quietHillVerseFor, type QuietHillDay, type QuietHillVerse,
 } from "@shared/quietHill";
 import type { Devotional, Child, ChildSettings } from "@shared/schema";
 
@@ -186,6 +186,24 @@ export function publicDomainVerseFor(reference: string) {
  * built-in public-domain verse for the day is used, so unverified translation wording
  * never reaches a child.
  */
+/** Every field of a devotional built around one Quiet Hill verse, so none of them disagree. */
+function quietHillDevotional(day: QuietHillVerse, faithMode: string): DevotionalContent {
+  return {
+    scriptureReference: day.scriptureReference,
+    scriptureText: day.scriptureText,
+    title: day.title,
+    explanation: day.explanation,
+    reflection: day.reflection,
+    prayerPrompt: faithMode === "VALUES_ONLY" ? "" : day.prayerPrompt,
+    deeperContext: `Remember ${day.scriptureReference} today: "${day.scriptureText}"`,
+  };
+}
+
+function verseByText(text: string | null | undefined): QuietHillVerse | undefined {
+  const t = normalizeVerse(text ?? "");
+  return QUIET_HILL_VERSES.find((v) => normalizeVerse(v.scriptureText) === t);
+}
+
 export function withPublicDomainScripture(
   content: DevotionalContent,
   child: Child & { settings: ChildSettings | null },
@@ -193,19 +211,9 @@ export function withPublicDomainScripture(
 ): DevotionalContent {
   const byRef = publicDomainVerseFor(content.scriptureReference);
   if (byRef) return { ...content, scriptureReference: byRef.scriptureReference, scriptureText: byRef.scriptureText };
-  const text = normalizeVerse(content.scriptureText ?? "");
-  if (QUIET_HILL_VERSES.some((v) => normalizeVerse(v.scriptureText) === text)) return content;
-  const day = quietHillVerseFor(dateKey);
-  const faithMode = child.settings?.faithMode || "FAITH_FORWARD";
-  return {
-    ...getFallbackDevotional(child),
-    scriptureReference: day.scriptureReference,
-    scriptureText: day.scriptureText,
-    title: day.title,
-    explanation: day.explanation,
-    reflection: day.reflection,
-    prayerPrompt: faithMode === "VALUES_ONLY" ? "" : day.prayerPrompt,
-  };
+  const byText = verseByText(content.scriptureText);
+  if (byText) return { ...content, scriptureReference: byText.scriptureReference, scriptureText: byText.scriptureText };
+  return quietHillDevotional(quietHillVerseFor(dateKey), child.settings?.faithMode || "FAITH_FORWARD");
 }
 
 /**
@@ -213,19 +221,21 @@ export function withPublicDomainScripture(
  * reference is in the public-domain set is shown with that set's exact BSB wording, which
  * also fixes rows written before the AI prompt was limited to public-domain wording.
  */
-export function publicDomainStoredScripture<T extends { scriptureReference: string; scriptureText: string; date: string }>(row: T): T {
+export function publicDomainStoredScripture<T extends { scriptureReference: string; scriptureText: string; date: string; faithMode?: string | null; deeperContext?: string | null }>(row: T, currentFaithMode?: string | null): T {
   if (BUILT_IN_FALLBACK_TEXT.has(row.scriptureText)) return row;
-  const byRef = publicDomainVerseFor(row.scriptureReference);
-  if (byRef) {
-    return byRef.scriptureText === row.scriptureText
-      ? row
-      : { ...row, scriptureReference: byRef.scriptureReference, scriptureText: byRef.scriptureText };
+  const known = publicDomainVerseFor(row.scriptureReference) ?? verseByText(row.scriptureText);
+  if (known) {
+    // Rows saved by the earlier fallback carried another verse's deeper context.
+    const strayContext = row.deeperContext && FALLBACK_CONTEXT.has(row.deeperContext)
+      ? { deeperContext: quietHillDevotional(known, "FAITH_FORWARD").deeperContext }
+      : {};
+    if (known.scriptureText === row.scriptureText && known.scriptureReference === row.scriptureReference && !("deeperContext" in strayContext)) return row;
+    return { ...row, scriptureReference: known.scriptureReference, scriptureText: known.scriptureText, ...strayContext };
   }
-  const text = normalizeVerse(row.scriptureText);
-  if (QUIET_HILL_VERSES.some((v) => normalizeVerse(v.scriptureText) === text)) return row;
-  // Unverified wording: show the public-domain verse for that day instead.
-  const day = quietHillVerseFor(row.date);
-  return { ...row, scriptureReference: day.scriptureReference, scriptureText: day.scriptureText };
+  // Unverified wording: show that day's whole public-domain devotional instead, so the
+  // title, explanation, reflection and prayer all belong to the verse being shown.
+  const faithMode = row.faithMode === "VALUES_ONLY" || currentFaithMode === "VALUES_ONLY" ? "VALUES_ONLY" : "FAITH_FORWARD";
+  return { ...row, ...quietHillDevotional(quietHillVerseFor(row.date), faithMode) };
 }
 
 function getWeekStartDate(date: Date): string {
@@ -254,7 +264,7 @@ export async function ensureDevotionalForToday(
 
   const existing = await storage.getDevotionalByChildAndDate(childId, dateKey);
   if (existing) {
-    return publicDomainStoredScripture(existing);
+    return publicDomainStoredScripture(existing, child.settings?.faithMode);
   }
 
   let content: DevotionalContent;
@@ -294,6 +304,12 @@ const BUILT_IN_FALLBACK_TEXT = new Set([
   "The LORD your God is among you; He is mighty to save. He will rejoice over you with gladness.",
 ]);
 
+const FALLBACK_CONTEXT = new Set([
+  "Try this today: do one quiet kind thing for someone without being asked, just because you care.",
+  "When we know we are loved by God, we can love others more freely too. Being 'wonderfully made' is true for every person you meet.",
+  "Remember this verse today: God delights in you. You can carry that truth with you wherever you go.",
+]);
+
 const OLD_FALLBACK_TEXT = new Set([
   "I praise you because I am fearfully and wonderfully made.",
   "The Lord your God is with you; he will take great delight in you.",
@@ -311,17 +327,18 @@ export async function quietHillForToday(childId: string): Promise<QuietHillDay |
   const dateKey = settings?.devotionalCadence === "weekly" ? getWeekStartDate(now) : now.toISOString().split("T")[0];
   const written = await storage.getDevotionalByChildAndDate(childId, dateKey);
   if (written && isFaithMode(written.faithMode) && !OLD_FALLBACK_TEXT.has(written.scriptureText)) {
-    const known = QUIET_HILL_VERSES.find((v) => v.scriptureReference === written.scriptureReference);
+    const shown = publicDomainStoredScripture(written, faithMode);
+    const known = publicDomainVerseFor(shown.scriptureReference);
     return {
-      key: written.id,
+      key: shown.id,
       source: "devotional",
       translation: null,
-      scriptureReference: publicDomainStoredScripture(written).scriptureReference,
-      scriptureText: publicDomainStoredScripture(written).scriptureText,
-      title: written.title,
-      explanation: written.explanation,
-      reflection: written.reflection,
-      prayerPrompt: written.prayerPrompt ?? "",
+      scriptureReference: shown.scriptureReference,
+      scriptureText: shown.scriptureText,
+      title: shown.title,
+      explanation: shown.explanation,
+      reflection: shown.reflection,
+      prayerPrompt: shown.prayerPrompt ?? "",
       activity: known?.activity ?? DEFAULT_QUIET_HILL_ACTIVITY,
     };
   }

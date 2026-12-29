@@ -2,6 +2,7 @@ import { storage } from "./storage";
 import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema";
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
+import { publicDomainStoredScripture } from "./devotionalService";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
 
@@ -164,7 +165,7 @@ export async function generateDailyQueue(
       items.push({
         id: `devotional-${devotional.id}-${Date.now()}`,
         type: "DEVOTIONAL",
-        description: devotional.title,
+        description: publicDomainStoredScripture(devotional, settings?.faithMode).title,
         estimatedMinutes: 5,
         status: "PENDING",
         order: orderIndex++,
