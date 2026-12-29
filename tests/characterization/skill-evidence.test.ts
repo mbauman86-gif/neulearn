@@ -94,10 +94,14 @@ describe("parent mastery evidence", () => {
     expect(q1.rounds).toEqual([{ tries: 2, firstAnswer: "7", firstRight: false, gotIt: true, skipped: false }]);
     expect(q2.rounds.map((r) => r.tries)).toEqual([1, 1]);
     expect(ev.history[0].finished).toBe(true);
-    // Four answers plus the finished lesson.
+    // Two first answers plus the finished lesson. The retry and the asked-again answer are not scored.
     expect(ev.sentence).toBe("Elijah is still learning this skill. Elijah got 1 of 2 questions right on the first try, on 1 day.");
-    expect(ev.rule.checks[1].have).toBe("3 of 5 (60%)");
-    expect(ev.rule.checks[0]).toMatchObject({ have: "5", met: true });
+    expect(ev.rule.checks[1].have).toBe("1 of 3 (33%)");
+    expect(ev.rule.checks[0]).toMatchObject({ have: "3", met: false });
+    expect(ev.rule.checks[0].help).toContain("Retries and questions asked again");
+    expect(ev.rule.checks[3]).toMatchObject({ have: "1" });
+    // Retries stay visible in the lesson history.
+    expect(ev.totals.answers).toBe(4);
     expect(ev.rule.checks[2]).toMatchObject({ have: "1", met: false });
 
     const after = await db.select().from(childSkillProgress).where(eq(childSkillProgress.childId, f.childId));

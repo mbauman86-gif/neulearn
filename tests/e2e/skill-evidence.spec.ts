@@ -96,7 +96,7 @@ test("Ashlee opens a skill and sees real evidence and the rule behind the verdic
     await expect(view.getByTestId("skill-verdict")).toHaveText("Learning");
     await expect(view.getByTestId("evidence-sentence")).toHaveText("Elijah is still learning this skill. Elijah got 5 of 9 questions right on the first try, on 3 days.");
     await expect(view.getByTestId("evidence-rule")).toContainText("What it takes to reach Practicing");
-    await expect(view.getByTestId("evidence-rule")).toContainText("18 of 25 (72%)");
+    await expect(view.getByTestId("evidence-rule")).toContainText("5 of 12 (42%)");
     await expect(view.getByTestId("evidence-day")).toHaveCount(3);
     await expect(view.getByTestId("evidence-day").first()).toContainText("1 of 3");
     await expect(view.getByTestId("evidence-totals")).toContainText("5 of 9 questions were right on the first try");

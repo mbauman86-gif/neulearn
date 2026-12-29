@@ -1,6 +1,7 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { lessonContextTag } from "./core/mastery/honest";
 import bcrypt from "bcrypt";
 import { insertChildSchema, completeTaskSchema, updateChildSchema, updateTaskSchema, submitTaskOutcomeSchema, createParentLessonSchema, avatarTraitsSchema } from "@shared/schema";
 import { ObjectStorageService } from "./objectStorage";
@@ -2391,13 +2392,13 @@ Does the child's answer meet the criteria?`
               s.name.toLowerCase().replace(/_/g, " ") === lesson.targetSkillName.toLowerCase().replace(/_/g, " "),
           );
           matchedSkillId = matchedSkill?.id;
-          if (matchedSkill) {
+          // Only the first answer to each question is scored. Retries and a question the
+          // lesson asks again are saved and shown to the parent, but do not count.
+          if (matchedSkill && attemptCount === 0) {
             await progressionEngine.updateChildMastery(lesson.childId, matchedSkill.id, {
               isCorrect,
               hintsUsed: hintData ? currentAttempt - 1 : 0,
-              contextTag: lesson.lessonTemplateId
-                ? `lesson:${lesson.lessonTemplateId}`
-                : `lesson:${lessonId}`,
+              contextTag: lessonContextTag(lesson),
             });
           }
         }
@@ -2648,19 +2649,20 @@ Does the child's answer meet the criteria?`
             // logic in progressionEngine.updateChildMastery). Prefer the template id;
             // fall back to mode+difficulty so AI-generated lessons still register a
             // distinct context per (mode, difficulty) tuple.
-            const contextTag =
-              lesson.lessonTemplateId ||
-              `ai:${lesson.modeUsed}:${lesson.difficultyUsed}`;
-            await progressionEngine.updateChildMastery(
-              lesson.childId,
-              matchedSkill.id,
-              {
-                isCorrect: accuracy >= 70,
-                confidence: accuracy,
-                hintsUsed,
-                contextTag,
-              }
-            );
+            const contextTag = lessonContextTag(lesson);
+            // Finishing the same lesson again adds nothing new.
+            if (lesson.status !== "COMPLETED") {
+              await progressionEngine.updateChildMastery(
+                lesson.childId,
+                matchedSkill.id,
+                {
+                  isCorrect: accuracy >= 70,
+                  confidence: accuracy,
+                  hintsUsed,
+                  contextTag,
+                }
+              );
+            }
           }
         }
       } catch (masteryError) {
@@ -3145,9 +3147,7 @@ Does the child's answer meet the criteria?`
           await progressionEngine.updateChildMastery(lesson.childId, matchedSkill.id, {
             isCorrect: verdict.passed,
             confidence: verdict.accuracy * 100,
-            contextTag: lesson.lessonTemplateId
-              ? `mastery-check:${lesson.lessonTemplateId}`
-              : `mastery-check:${lesson.modeUsed}`,
+            contextTag: lessonContextTag(lesson),
           });
         }
       }

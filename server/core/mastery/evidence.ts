@@ -5,6 +5,7 @@ import {
   childSkillProgress, lessonAttempts, lessonInstances,
   type ChildSkillProgress, type LessonAttempt, type LessonInstance, type Skill,
 } from "@shared/schema";
+import { correctedProgressFor } from "./honest";
 import { KID_SKILL_NAMES } from "@shared/kidSkillNames";
 import type {
   AnswerRound, LessonEvidence, QuestionEvidence, RuleCheck, SkillEvidence, SkillList, SkillRule, SkillSummary, SkillVerdict,
@@ -99,10 +100,10 @@ function checksFor(p: ChildSkillProgress | undefined, g: Gate): RuleCheck[] {
   const days = p?.practiceDaysCount ?? 0;
   const rate = results > 0 ? right / results : 0;
   return [
-    { label: "Scored answers", have: String(results), need: `at least ${g.results}`, met: results >= g.results, help: "Every answer counts, including retries. Each finished lesson adds one more." },
+    { label: "Scored answers", have: String(results), need: `at least ${g.results}`, met: results >= g.results, help: "Only the first answer to each question counts. Retries and questions asked again are shown below but not scored. Each finished lesson adds one more." },
     { label: "Share right", have: results > 0 ? `${right} of ${results} (${pct(rate)})` : "0", need: `at least ${pct(g.rate)}`, met: results > 0 && rate >= g.rate, help: "A finished lesson counts as right when at least 70% of its questions were right on the first try." },
     { label: "Days practiced", have: String(days), need: `at least ${g.days}`, met: days >= g.days },
-    { label: "Lesson variety", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety, help: "Goes up with new lessons and lesson styles. One lesson can add 2." },
+    { label: "Lesson variety", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety, help: "Goes up by one for each different lesson. The same lesson never counts twice." },
   ];
 }
 
@@ -160,7 +161,7 @@ async function entriesFor(childId: string) {
   if (!child) return null;
   const [allSkills, progress, lessons, attempts] = await Promise.all([
     storage.getAllSkills(),
-    db.select().from(childSkillProgress).where(eq(childSkillProgress.childId, childId)),
+    correctedProgressFor(childId),
     db.select().from(lessonInstances).where(eq(lessonInstances.childId, childId)).orderBy(asc(lessonInstances.createdAt)),
     db.select().from(lessonAttempts).where(eq(lessonAttempts.childId, childId)),
   ]);

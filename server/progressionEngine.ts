@@ -13,6 +13,7 @@ import {
   childLearningProfile
 } from "@shared/schema";
 import { eq, and, inArray, sql, desc, asc } from "drizzle-orm";
+import { normalizeContextTag, persistCorrection, skillLessons } from "./core/mastery/honest";
 
 export interface SkillNode {
   id: string;
@@ -448,6 +449,9 @@ export class ProgressionEngine {
       contextTag?: string;
     }
   ): Promise<void> {
+    // Correct rows written before retries stopped counting and before lesson labels were
+    // normalized, so new evidence builds on honest counts.
+    await persistCorrection(childId, skillId);
     const existing = await db.select().from(childSkillProgress)
       .where(and(
         eq(childSkillProgress.childId, childId),
@@ -468,10 +472,13 @@ export class ProgressionEngine {
 
     // Track varied contexts. A new context (lesson template id, mode, etc.) bumps the variety
     // counter only the first time it's seen for this child+skill pair.
-    const previousTags: string[] = (current?.contextTagsSeen as string[] | null) ?? [];
+    const skillLessonData = outcome.contextTag ? await skillLessons(childId, skillId) : null;
+    const contextTag = outcome.contextTag ? normalizeContextTag(outcome.contextTag, skillLessonData?.lessons ?? []) : undefined;
+    const previousTags: string[] = ((current?.contextTagsSeen as string[] | null) ?? [])
+      .map((t) => normalizeContextTag(t, skillLessonData?.lessons ?? []));
     const tagsSet = new Set(previousTags);
-    if (outcome.contextTag && !tagsSet.has(outcome.contextTag)) {
-      tagsSet.add(outcome.contextTag);
+    if (contextTag && !tagsSet.has(contextTag)) {
+      tagsSet.add(contextTag);
     }
     const contextVarietyCount = tagsSet.size;
     const contextTagsSeen = Array.from(tagsSet);
