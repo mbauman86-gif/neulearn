@@ -138,6 +138,21 @@ function humanizeSkill(skillName: string | undefined, subject: string): string {
   return nicer[label] ?? label;
 }
 
+// The stretch line used to say the child "finished the day's cards quickly". It is
+// decided from the week's share of started cards that were finished, plus first-try
+// accuracy. It never checks that today's cards are done, and it never measures speed.
+// So it only says what was measured. Older stored lines are reworded on read.
+export function stretchSummary(childName: string): string {
+  return `${childName} has been finishing the cards started this week and getting them right, so we added a stretch activity for days when there is room for more.`;
+}
+
+const OLD_STRETCH_LINE = /^(.+?) finished the day's cards quickly and accurately, so we added a stretch activity for days when there is room for more.$/;
+
+export function honestPaceSummary(summary: string): string {
+  const m = summary.match(OLD_STRETCH_LINE);
+  return m ? stretchSummary(m[1]) + summary.slice(m[0].length) : summary;
+}
+
 function dateNDaysAgo(days: number): Date {
   const d = new Date();
   d.setDate(d.getDate() - days);
@@ -520,7 +535,7 @@ export class AdaptationEngine {
           field: "dayLength",
           from: state.dayLength,
           to: "stretch",
-          summary: `${childName} finished the day's cards quickly and accurately, so we added a stretch activity for days when there is room for more.`,
+          summary: stretchSummary(childName),
           signals: [
             { source: "lesson_instances", detail: `finished ${Math.round((d.completionRate ?? 0) * 100)}% of started cards` },
             { source: "lesson_attempts", detail: `${Math.round((d.overallFirstTryAcc ?? 0) * 100)}% first-try accuracy` },
@@ -791,7 +806,7 @@ export class AdaptationEngine {
 
     const summaryLines =
       shown.length > 0
-        ? shown.map((c) => c.summary)
+        ? shown.map((c) => honestPaceSummary(c.summary))
         : [`No change yet, still learning how ${name} learns.`];
     // `changes` reflects exactly the shown lines so the card's Undo acts on a line
     // the parent can actually see.
