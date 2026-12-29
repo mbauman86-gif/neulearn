@@ -1,0 +1,247 @@
+import { asc, eq } from "drizzle-orm";
+import { db } from "../../db";
+import { storage } from "../../storage";
+import {
+  childSkillProgress, lessonAttempts, lessonInstances,
+  type ChildSkillProgress, type LessonAttempt, type LessonInstance, type Skill,
+} from "@shared/schema";
+import { KID_SKILL_NAMES } from "@shared/kidSkillNames";
+import type {
+  AnswerRound, LessonEvidence, QuestionEvidence, RuleCheck, SkillEvidence, SkillList, SkillRule, SkillSummary, SkillVerdict,
+} from "@shared/skillEvidence";
+
+// Read-only view of the existing mastery gates. These numbers mirror
+// progressionEngine.updateChildMastery, which stays the only thing that promotes a skill.
+const PRACTICING = { rate: 0.8, results: 5, variety: 3, days: 2 };
+const MASTERED = { rate: 0.9, results: 7, variety: 4, days: 4, wait: 3 };
+
+const skillKey = (name: string) => name.toLowerCase().replace(/_/g, " ");
+const isSkipped = (a: LessonAttempt) => a.misconceptionTag === "skipped_for_parent";
+const plural = (n: number, one: string) => `${n} ${n === 1 ? one : one + "s"}`;
+const pct = (n: number) => `${Math.round(n * 100)}%`;
+
+type Gate = typeof PRACTICING;
+
+function hasCounts(p: ChildSkillProgress, g: Gate) {
+  return p.attemptCount >= g.results && p.contextVarietyCount >= g.variety && p.practiceDaysCount >= g.days;
+}
+
+export function verdictFor(p: ChildSkillProgress | undefined, hasHistory: boolean): SkillVerdict {
+  if (!p || p.masteryLevel === "NOT_STARTED") return hasHistory ? "no_verdict" : "not_started";
+  if (p.attemptCount <= 0) return "no_verdict";
+  switch (p.masteryLevel) {
+    case "DEVELOPING": return "learning";
+    case "PROFICIENT": return hasCounts(p, PRACTICING) ? "practicing" : "no_verdict";
+    case "FLUENT":
+    case "TRANSFER": return hasCounts(p, MASTERED) && p.firstProficientAt ? "mastered" : "no_verdict";
+    default: return "no_verdict";
+  }
+}
+
+/** Splits one question's answers into rounds. A round ends at a right answer or a skip. */
+function roundsOf(attempts: LessonAttempt[]): AnswerRound[] {
+  const rounds: AnswerRound[] = [];
+  let open: AnswerRound | null = null;
+  for (const a of attempts) {
+    if (!open) {
+      open = { tries: 0, firstAnswer: a.childAnswer, firstRight: a.isCorrect && !isSkipped(a), gotIt: false, skipped: false };
+      rounds.push(open);
+    }
+    if (isSkipped(a)) {
+      open.skipped = true;
+      open = null;
+      continue;
+    }
+    open.tries += 1;
+    if (a.isCorrect) {
+      open.gotIt = true;
+      open = null;
+    }
+  }
+  return rounds;
+}
+
+export function lessonEvidence(lesson: LessonInstance, attempts: LessonAttempt[]): LessonEvidence {
+  const ordered = [...attempts].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || a.attemptNumber - b.attemptNumber);
+  const prompts = new Map((lesson.assessment?.questions ?? []).map((q) => [q.questionId, q.prompt]));
+  const byQuestion = new Map<string, LessonAttempt[]>();
+  for (const a of ordered) byQuestion.set(a.questionId, [...(byQuestion.get(a.questionId) ?? []), a]);
+  const questions: QuestionEvidence[] = [];
+  let firstTryRight = 0;
+  let firstTryTotal = 0;
+  for (const [questionId, list] of Array.from(byQuestion)) {
+    list.sort((a, b) => a.attemptNumber - b.attemptNumber || a.timestamp.getTime() - b.timestamp.getTime());
+    const first = list[0];
+    if (!isSkipped(first)) {
+      firstTryTotal += 1;
+      if (first.isCorrect) firstTryRight += 1;
+    }
+    questions.push({ questionId, prompt: prompts.get(questionId) ?? null, correctAnswer: first.correctAnswer, rounds: roundsOf(list) });
+  }
+  const at = ordered[0]?.timestamp ?? lesson.completedAt ?? lesson.lastInteractionAt ?? lesson.createdAt;
+  return {
+    id: lesson.id,
+    at: at.toISOString(),
+    finished: lesson.status === "COMPLETED",
+    isCheck: lesson.kind === "MASTERY_CHECK",
+    difficulty: lesson.difficultyUsed,
+    questions,
+    firstTryRight,
+    firstTryTotal,
+    answers: ordered.filter((a) => !isSkipped(a)).length,
+  };
+}
+
+function checksFor(p: ChildSkillProgress | undefined, g: Gate): RuleCheck[] {
+  const results = p?.attemptCount ?? 0;
+  const right = p?.successCount ?? 0;
+  const variety = p?.contextVarietyCount ?? 0;
+  const days = p?.practiceDaysCount ?? 0;
+  const rate = results > 0 ? right / results : 0;
+  return [
+    { label: "Results scored", have: String(results), need: `at least ${g.results}`, met: results >= g.results },
+    { label: "Share of results right", have: results > 0 ? `${right} of ${results} (${pct(rate)})` : "none yet", need: `at least ${pct(g.rate)}`, met: results > 0 && rate >= g.rate },
+    { label: "Days practiced", have: String(days), need: `at least ${g.days}`, met: days >= g.days },
+    { label: "Variety score", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety },
+  ];
+}
+
+const NOTES = [
+  "Each answer is one result. Finishing a lesson adds one more result, which counts as right when at least 70% of its questions were right on the first try.",
+  "The variety score is the mastery rule's own count of lessons and lesson styles. One lesson can add 2 to it.",
+  "Once a level is reached it stays, even if later results dip.",
+];
+
+function ruleFor(verdict: SkillVerdict, p: ChildSkillProgress | undefined): SkillRule {
+  if (verdict === "practicing" || verdict === "mastered") {
+    const checks = checksFor(p, MASTERED);
+    const since = p?.firstProficientAt;
+    const until = verdict === "mastered" ? p?.firstFluentAt : new Date();
+    const waited = since && until ? Math.floor((until.getTime() - since.getTime()) / 86_400_000) : 0;
+    checks.push({
+      label: verdict === "mastered" ? "Days between Practicing and Mastered" : "Days since reaching Practicing",
+      have: since && until ? String(waited) : "not recorded",
+      need: `at least ${MASTERED.wait}`,
+      met: waited >= MASTERED.wait,
+    });
+    return {
+      heading: verdict === "mastered" ? "The rule for Mastered" : "What it takes to reach Mastered",
+      checks,
+      notes: NOTES,
+    };
+  }
+  return { heading: "What it takes to reach Practicing", checks: checksFor(p, PRACTICING), notes: NOTES };
+}
+
+function sentenceFor(name: string, verdict: SkillVerdict, p: ChildSkillProgress | undefined, linked: boolean): string {
+  const facts = p && p.attemptCount > 0
+    ? `${name} got ${p.successCount} of ${plural(p.attemptCount, "result")} right, over ${plural(p.practiceDaysCount, "day")}.`
+    : "";
+  switch (verdict) {
+    case "not_started": return `${name} has not started this skill yet, so there is nothing to judge.`;
+    case "learning": return `${name} is still learning this skill. ${facts}`;
+    case "practicing": return `${name} has shown this skill and is practicing it over more days so it sticks. ${facts}`;
+    case "mastered": return `${name} has mastered this skill by keeping it up over several days. ${facts}`;
+    default:
+      return linked
+        ? `${name} has worked on this skill, but there is not enough recorded evidence to give a verdict.`
+        : "This activity is not linked to a skill in the curriculum, so there is no verdict for it.";
+  }
+}
+
+interface Entry {
+  summary: SkillSummary;
+  skill?: Skill;
+  progress?: ChildSkillProgress;
+  history: LessonEvidence[];
+}
+
+async function entriesFor(childId: string) {
+  const child = await storage.getChildById(childId);
+  if (!child) return null;
+  const [allSkills, progress, lessons, attempts] = await Promise.all([
+    storage.getAllSkills(),
+    db.select().from(childSkillProgress).where(eq(childSkillProgress.childId, childId)),
+    db.select().from(lessonInstances).where(eq(lessonInstances.childId, childId)).orderBy(asc(lessonInstances.createdAt)),
+    db.select().from(lessonAttempts).where(eq(lessonAttempts.childId, childId)),
+  ]);
+  const progressBy = new Map(progress.map((p) => [p.skillId, p]));
+  // Same match the attempt route uses: the first skill with this name.
+  const byKey = new Map<string, Skill>();
+  for (const s of allSkills) if (!byKey.has(skillKey(s.name))) byKey.set(skillKey(s.name), s);
+
+  const attemptsBy = new Map<string, LessonAttempt[]>();
+  for (const a of attempts) attemptsBy.set(a.lessonInstanceId, [...(attemptsBy.get(a.lessonInstanceId) ?? []), a]);
+
+  const historyBy = new Map<string, LessonEvidence[]>();
+  const unlinked = new Map<string, LessonInstance>();
+  for (const lesson of lessons) {
+    const list = attemptsBy.get(lesson.id) ?? [];
+    if (list.length === 0 && lesson.status !== "COMPLETED") continue;
+    const skill = byKey.get(skillKey(lesson.targetSkillName));
+    const id = skill?.id ?? `activity-${Buffer.from(skillKey(lesson.targetSkillName)).toString("base64url")}`;
+    if (!skill) unlinked.set(id, lesson);
+    historyBy.set(id, [...(historyBy.get(id) ?? []), lessonEvidence(lesson, list)]);
+  }
+
+  const subjects = new Set(child.settings?.subjectsEnabled ?? ["READING", "MATH", "CHARACTER"]);
+  const entries: Entry[] = [];
+  const add = (id: string, name: string, subject: string, skill?: Skill) => {
+    const p = progressBy.get(id);
+    const history = (historyBy.get(id) ?? []).sort((a, b) => a.at.localeCompare(b.at));
+    const last = history[history.length - 1]?.at ?? p?.lastPracticeTimestamp?.toISOString() ?? null;
+    const kid = KID_SKILL_NAMES[name];
+    entries.push({
+      skill, progress: p, history,
+      summary: {
+        id, name, subject,
+        kidName: kid && kid.toLowerCase() !== name.toLowerCase() ? kid : null,
+        verdict: verdictFor(p, history.length > 0),
+        lessons: history.length,
+        lastPracticedAt: last,
+      },
+    });
+  };
+  for (const s of allSkills) {
+    const worked = progressBy.has(s.id) || historyBy.has(s.id);
+    const offered = s.gradeLevel === child.grade && subjects.has(s.subject) && byKey.get(skillKey(s.name))?.id === s.id;
+    if (worked || offered) add(s.id, s.name, s.subject, s);
+  }
+  for (const [id, lesson] of Array.from(unlinked)) add(id, lesson.targetSkillName, lesson.subject);
+
+  entries.sort((a, b) => {
+    const sa = a.summary.verdict === "not_started" ? 1 : 0;
+    const sb = b.summary.verdict === "not_started" ? 1 : 0;
+    if (sa !== sb) return sa - sb;
+    if (sa === 0) return (b.summary.lastPracticedAt ?? "").localeCompare(a.summary.lastPracticedAt ?? "");
+    return 0;
+  });
+  return { childName: child.name, entries };
+}
+
+export async function listSkillEvidence(childId: string): Promise<SkillList | null> {
+  const found = await entriesFor(childId);
+  return found && { childName: found.childName, skills: found.entries.map((e) => e.summary) };
+}
+
+export async function getSkillEvidence(childId: string, skillId: string): Promise<SkillEvidence | null> {
+  const found = await entriesFor(childId);
+  const e = found?.entries.find((x) => x.summary.id === skillId);
+  if (!found || !e) return null;
+  const sum = (f: (l: LessonEvidence) => number) => e.history.reduce((n, l) => n + f(l), 0);
+  return {
+    ...e.summary,
+    childName: found.childName,
+    description: e.skill?.description ?? null,
+    sentence: sentenceFor(found.childName, e.summary.verdict, e.progress, !!e.skill),
+    rule: ruleFor(e.summary.verdict, e.progress),
+    totals: {
+      lessons: e.history.length,
+      questions: sum((l) => l.questions.length),
+      answers: sum((l) => l.answers),
+      firstTryRight: sum((l) => l.firstTryRight),
+      firstTryTotal: sum((l) => l.firstTryTotal),
+    },
+    history: e.history,
+  };
+}
