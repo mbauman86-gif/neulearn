@@ -26,7 +26,9 @@ authRouter.post("/api/auth/signup", async (req, res) => {
       // Create user
       const user = await storage.createUser(data.email, passwordHash);
       
-      // Store in session
+      // Store in session. A child session left on this device ends here.
+      delete req.session.childId;
+      delete req.session.impersonation;
       req.session.userId = user.id;
       req.session.role = user.role;
       
@@ -61,7 +63,9 @@ authRouter.post("/api/auth/login", async (req, res) => {
         return res.status(401).json({ error: "Invalid credentials" });
       }
 
-      // Store in session
+      // Store in session. A child session left on this device ends here.
+      delete req.session.childId;
+      delete req.session.impersonation;
       req.session.userId = user.id;
       req.session.role = user.role;
       

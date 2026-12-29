@@ -5,6 +5,7 @@ import bcrypt from "bcrypt";
 import { insertChildSchema, completeTaskSchema, updateChildSchema, updateTaskSchema, submitTaskOutcomeSchema, createParentLessonSchema, avatarTraitsSchema } from "@shared/schema";
 import { ObjectStorageService } from "./objectStorage";
 import { ensureDevotionalForToday } from "./devotionalService";
+import { canReachChild } from "./core/auth/childAccess";
 import { seedSkills } from "./seedSkills";
 import { seedLessonTemplates } from "./seedLessonTemplates";
 import { seedCurriculumProgressions } from "./seedCurriculum";
@@ -156,6 +157,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Child CRUD operations
   app.get("/api/children", requireAuth, async (req: any, res) => {
     try {
+      if (!req.session.userId) return res.status(403).json({ error: "Parent access only" });
       const children = await storage.getChildrenByParentId(req.session.userId);
       res.json(children.map(c => ({
         id: c.id,
@@ -192,6 +194,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.post("/api/children", requireAuth, async (req: any, res) => {
     try {
+      if (!req.session.userId) return res.status(403).json({ error: "Parent access only" });
       const data = insertChildSchema.parse(req.body);
       
       // Check if username exists
@@ -244,7 +247,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!child) {
         return res.status(404).json({ error: "Child not found" });
       }
-      res.json(child);
+      if (!(await canReachChild(req, child.id))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+      const { pinHash: _pinHash, ...visible } = child;
+      res.json(visible);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -944,6 +951,9 @@ CRITICAL REQUIREMENTS:
   // Get plans for a child
   app.get("/api/children/:childId/plans", requireAuth, async (req: any, res) => {
     try {
+      if (!(await canReachChild(req, req.params.childId))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       const plans = await storage.getPlansByChildId(req.params.childId);
       res.json(plans);
     } catch (error: any) {
@@ -954,6 +964,11 @@ CRITICAL REQUIREMENTS:
   // Get tasks for a plan
   app.get("/api/plans/:planId/tasks", requireAuth, async (req: any, res) => {
     try {
+      const plan = await storage.getPlanById(req.params.planId);
+      if (!plan) return res.status(404).json({ error: "Plan not found" });
+      if (!(await canReachChild(req, plan.childId))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       const tasks = await storage.getTasksByPlanId(req.params.planId);
       res.json(tasks);
     } catch (error: any) {
@@ -964,6 +979,9 @@ CRITICAL REQUIREMENTS:
   // Get tasks for a child (with optional date range)
   app.get("/api/children/:childId/tasks", requireAuth, async (req: any, res) => {
     try {
+      if (!(await canReachChild(req, req.params.childId))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       const { startDate, endDate } = req.query;
       
       if (startDate && endDate) {
@@ -996,6 +1014,9 @@ CRITICAL REQUIREMENTS:
         return res.status(404).json({ error: "Task not found" });
       }
       
+      if (!(await canReachChild(req, task.childId))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       const quiz = await storage.getQuizByTaskId(task.id);
       
       res.json({ ...task, quiz });
@@ -1041,6 +1062,10 @@ CRITICAL REQUIREMENTS:
       const task = await storage.getTaskById(req.params.id);
       if (!task) {
         return res.status(404).json({ error: "Task not found" });
+      }
+
+      if (!(await canReachChild(req, task.childId))) {
+        return res.status(403).json({ error: "Access denied" });
       }
 
       // Build child-friendly script from task content
@@ -1122,6 +1147,10 @@ CRITICAL REQUIREMENTS:
         return res.status(404).json({ error: "Task not found" });
       }
 
+      if (!(await canReachChild(req, task.childId))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
+
       // Complete the task
       await storage.completeTask(data.taskId);
       
@@ -1182,6 +1211,9 @@ CRITICAL REQUIREMENTS:
   // Get rewards for a child
   app.get("/api/children/:childId/rewards", requireAuth, async (req: any, res) => {
     try {
+      if (!(await canReachChild(req, req.params.childId))) {
+        return res.status(403).json({ error: "Access denied" });
+      }
       const rewards = await storage.getRewardsByChildId(req.params.childId);
       res.json(rewards || { points: 0, badges: [] });
     } catch (error: any) {
@@ -1571,13 +1603,10 @@ CRITICAL REQUIREMENTS:
     try {
       const childId = req.params.childId;
       
-      if (req.session.userId) {
-        const child = await storage.getChildById(childId);
-        if (!child || child.parentId !== req.session.userId) {
-          return res.status(403).json({ error: "Access denied" });
-        }
+      if (!(await canReachChild(req, childId))) {
+        return res.status(403).json({ error: "Access denied" });
       }
-      
+
       const skills = await storage.getSkillsNeedingReinforcement(childId);
       res.json(skills);
     } catch (error: any) {
@@ -1808,7 +1837,7 @@ CRITICAL REQUIREMENTS:
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -1831,7 +1860,7 @@ CRITICAL REQUIREMENTS:
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -1853,7 +1882,7 @@ CRITICAL REQUIREMENTS:
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -1879,7 +1908,7 @@ CRITICAL REQUIREMENTS:
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== lesson.childId) {
+      } else if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -1909,7 +1938,7 @@ CRITICAL REQUIREMENTS:
       }
       
       // Only the child can start their own lesson
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -2225,7 +2254,7 @@ Does the child's answer meet the criteria?`
       }
       
       // Authorization
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -2426,7 +2455,7 @@ Does the child's answer meet the criteria?`
       }
       
       // Authorization
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -2678,7 +2707,7 @@ Does the child's answer meet the criteria?`
       }
       
       // Authorization
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -2705,7 +2734,7 @@ Does the child's answer meet the criteria?`
       }
       
       // Authorization
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -2731,7 +2760,7 @@ Does the child's answer meet the criteria?`
       const childId = req.params.childId;
       
       // Authorization - parent or child themselves
-      if (req.session.childId && req.session.childId !== childId) {
+      if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -2759,7 +2788,7 @@ Does the child's answer meet the criteria?`
       }
       
       // Authorization
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -3043,7 +3072,7 @@ Does the child's answer meet the criteria?`
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3068,7 +3097,7 @@ Does the child's answer meet the criteria?`
     try {
       const lesson = await storage.getLessonInstanceById(req.params.lessonId);
       if (!lesson) return res.status(404).json({ error: "Lesson not found" });
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3147,7 +3176,7 @@ Does the child's answer meet the criteria?`
       }
       const lesson = await storage.getLessonInstanceById(lessonId);
       if (!lesson) return res.status(404).json({ error: "Lesson not found" });
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3185,7 +3214,7 @@ Does the child's answer meet the criteria?`
         return res.status(404).json({ error: "Lesson not found" });
       }
 
-      if (req.session.childId && req.session.childId !== lesson.childId) {
+      if (!(await canReachChild(req, lesson.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3213,7 +3242,7 @@ Does the child's answer meet the criteria?`
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -3278,7 +3307,7 @@ Does the child's answer meet the criteria?`
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -3309,7 +3338,7 @@ Does the child's answer meet the criteria?`
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -3380,7 +3409,7 @@ Does the child's answer meet the criteria?`
         if (!child || child.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -3408,11 +3437,9 @@ Does the child's answer meet the criteria?`
         const child = await storage.getChildById(childId);
         if (!child || child.parentId !== req.session.userId) {
           // Check if impersonating
-          if (req.session.impersonatingChildId !== childId) {
-            return res.status(403).json({ error: "Access denied" });
-          }
+          return res.status(403).json({ error: "Access denied" });
         }
-      } else if (req.session.childId && req.session.childId !== childId) {
+      } else if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3441,9 +3468,7 @@ Does the child's answer meet the criteria?`
       if (req.session.userId) {
         const child = await storage.getChildById(childId);
         if (!child || child.parentId !== req.session.userId) {
-          if (req.session.impersonatingChildId !== childId) {
-            return res.status(403).json({ error: "Access denied" });
-          }
+          return res.status(403).json({ error: "Access denied" });
         }
       }
 
@@ -3500,7 +3525,7 @@ Does the child's answer meet the criteria?`
       const { childId } = req.body;
       
       // Authorization
-      if (req.session.childId && req.session.childId !== childId) {
+      if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3609,7 +3634,7 @@ Does the child's answer meet the criteria?`
       const childId = req.params.childId;
       
       // Authorization
-      if (req.session.childId && req.session.childId !== childId) {
+      if (!(await canReachChild(req, childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
 
@@ -3637,9 +3662,7 @@ Does the child's answer meet the criteria?`
       if (req.session.userId) {
         const child = await storage.getChildById(childId);
         if (!child || child.parentId !== req.session.userId) {
-          if (req.session.impersonatingChildId !== childId) {
-            return res.status(403).json({ error: "Access denied" });
-          }
+          return res.status(403).json({ error: "Access denied" });
         }
       }
 
@@ -3678,7 +3701,7 @@ Does the child's answer meet the criteria?`
       }
 
       // Authorization - check if child session matches
-      if (req.session.childId && req.session.childId !== queue.childId) {
+      if (!(await canReachChild(req, queue.childId))) {
         return res.status(403).json({ error: "Access denied" });
       }
       
@@ -3686,9 +3709,7 @@ Does the child's answer meet the criteria?`
       if (req.session.userId) {
         const child = await storage.getChildById(queue.childId);
         if (!child || child.parentId !== req.session.userId) {
-          if (req.session.impersonatingChildId !== queue.childId) {
-            return res.status(403).json({ error: "Access denied" });
-          }
+          return res.status(403).json({ error: "Access denied" });
         }
       }
 
@@ -3719,9 +3740,7 @@ Does the child's answer meet the criteria?`
       if (req.session.userId) {
         const child = await storage.getChildById(queue.childId);
         if (!child || child.parentId !== req.session.userId) {
-          if (req.session.impersonatingChildId !== queue.childId) {
-            return res.status(403).json({ error: "Access denied" });
-          }
+          return res.status(403).json({ error: "Access denied" });
         }
       }
 

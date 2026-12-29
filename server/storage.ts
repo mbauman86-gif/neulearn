@@ -74,6 +74,7 @@ export interface IStorage {
     endDate?: string;
   }): Promise<Plan>;
   getPlansByChildId(childId: string): Promise<Plan[]>;
+  getPlanById(id: string): Promise<Plan | undefined>;
   getLatestPlanByChildId(childId: string): Promise<Plan | undefined>;
   
   // Task operations
@@ -974,6 +975,11 @@ export class DbStorage implements IStorage {
     endDate?: string;
   }): Promise<Plan> {
     const [plan] = await db.insert(plans).values(data).returning();
+    return plan;
+  }
+
+  async getPlanById(id: string): Promise<Plan | undefined> {
+    const [plan] = await db.select().from(plans).where(eq(plans.id, id));
     return plan;
   }
 

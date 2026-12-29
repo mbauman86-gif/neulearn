@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage";
 import { requireAuth } from "../../core/auth/requireAuth";
+import { canReachChild } from "../../core/auth/childAccess";
 import { worldEngine } from "../../worldEngine";
 import { PlayError, playEngine, type Actor } from "../../playEngine";
 import { adaptationEngine } from "../../adaptationEngine";
@@ -28,15 +29,7 @@ const handle = (label: string, fn: Handler): Handler => async (req, res) => {
   }
 };
 
-// Same rules as the daily queue routes.
-async function canReachChild(req: any, childId: string): Promise<boolean> {
-  if (req.session.childId && req.session.childId !== childId) return false;
-  if (req.session.userId) {
-    const child = await storage.getChildById(childId);
-    return !!child && child.parentId === req.session.userId;
-  }
-  return !!req.session.childId;
-}
+
 
 // A parent keeps their userId while viewing as the child, so this tells the two apart.
 const actorOf = (req: any): Actor => (req.session.userId ? "parent" : "child");
