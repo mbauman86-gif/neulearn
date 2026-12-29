@@ -1,5 +1,8 @@
 import OpenAI from "openai";
 import { storage } from "./storage";
+import {
+  DEFAULT_QUIET_HILL_ACTIVITY, QUIET_HILL_TRANSLATION, QUIET_HILL_VERSES, isFaithMode, quietHillVerseFor, type QuietHillDay,
+} from "@shared/quietHill";
 import type { Devotional, Child, ChildSettings } from "@shared/schema";
 
 const openai = new OpenAI({
@@ -69,7 +72,7 @@ export function getFallbackDevotional(
   if (faithMode === "VALUES_ONLY") {
     return {
       scriptureReference: "Proverbs 3:3",
-      scriptureText: "Let love and faithfulness never leave you.",
+      scriptureText: "Never let loving devotion or faithfulness leave you.",
       title: "Kindness Makes the World Brighter",
       explanation: `Being kind means caring about how other people feel, ${name}. When you share, help, and use gentle words, you make someone's day better. Little acts of kindness are like tiny lights that add up to something big.`,
       reflection: "Think about one kind thing you can do for someone in your family today.",
@@ -81,7 +84,7 @@ export function getFallbackDevotional(
   if (faithMode === "FULL_DISCIPLESHIP") {
     return {
       scriptureReference: "Psalm 139:14",
-      scriptureText: "I praise you because I am fearfully and wonderfully made.",
+      scriptureText: "I praise You, for I am fearfully and wonderfully made.",
       title: "God Made You on Purpose",
       explanation: `${name}, the Bible tells us that God made you with great care and love. You are not an accident. Every part of who you are was planned by a God who knows you and delights in you.`,
       reflection: "Think about one thing that makes you special. Did you know God gave you that on purpose?",
@@ -93,7 +96,7 @@ export function getFallbackDevotional(
   // FAITH_FORWARD (default)
   return {
     scriptureReference: "Zephaniah 3:17",
-    scriptureText: "The Lord your God is with you; he will take great delight in you.",
+    scriptureText: "The LORD your God is among you; He is mighty to save. He will rejoice over you with gladness.",
     title: "You Are Loved",
     explanation: `${name}, no matter what happens today, God is right there with you. He is not far away, and He is glad you are His. When you feel happy or sad, He is close.`,
     reflection: "Think about a time you felt safe and loved. God's love is even bigger than that.",
@@ -214,4 +217,40 @@ export async function ensureDevotionalForToday(
   });
 
   return devotional;
+}
+
+// Wording of the earlier built-in fallbacks, which did not come from a public-domain
+// translation. Quiet Hill swaps those rows for a verse from its own set.
+const OLD_FALLBACK_TEXT = new Set([
+  "I praise you because I am fearfully and wonderfully made.",
+  "The Lord your God is with you; he will take great delight in you.",
+]);
+
+/**
+ * What Quiet Hill says today. A devotional already written for today is used. Otherwise a
+ * built-in public-domain verse. This never calls the AI. Null when faith is off.
+ */
+export async function quietHillForToday(childId: string): Promise<QuietHillDay | null> {
+  const settings = await storage.getChildSettings(childId);
+  const faithMode = settings?.faithMode ?? "FAITH_FORWARD";
+  if (!isFaithMode(faithMode)) return null;
+  const now = new Date();
+  const dateKey = settings?.devotionalCadence === "weekly" ? getWeekStartDate(now) : now.toISOString().split("T")[0];
+  const written = await storage.getDevotionalByChildAndDate(childId, dateKey);
+  if (written && isFaithMode(written.faithMode) && !OLD_FALLBACK_TEXT.has(written.scriptureText)) {
+    const known = QUIET_HILL_VERSES.find((v) => v.scriptureReference === written.scriptureReference);
+    return {
+      key: written.id,
+      source: "devotional",
+      translation: null,
+      scriptureReference: written.scriptureReference,
+      scriptureText: written.scriptureText,
+      title: written.title,
+      explanation: written.explanation,
+      reflection: written.reflection,
+      prayerPrompt: written.prayerPrompt ?? "",
+      activity: known?.activity ?? DEFAULT_QUIET_HILL_ACTIVITY,
+    };
+  }
+  return { ...quietHillVerseFor(dateKey), key: `built-in-${dateKey}`, source: "built-in", translation: QUIET_HILL_TRANSLATION };
 }

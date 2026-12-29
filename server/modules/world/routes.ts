@@ -6,6 +6,7 @@ import { canReachChild } from "../../core/auth/childAccess";
 import { worldEngine } from "../../worldEngine";
 import { PlayError, playEngine, type Actor } from "../../playEngine";
 import { adaptationEngine } from "../../adaptationEngine";
+import { quietHillForToday } from "../../devotionalService";
 import { PLACE_SUBJECTS } from "@shared/places";
 import { COMPETITION_LEVELS, motivationEventSchema } from "@shared/play";
 
@@ -64,6 +65,12 @@ async function refreshMotivation(childId: string): Promise<void> {
 
 worldRouter.get("/api/world/:childId", requireAuth, forChild("world", async (_req, res, childId) => {
   res.json(await worldEngine.getWorld(childId));
+}));
+
+worldRouter.get("/api/world/:childId/quiet-hill", requireAuth, forChild("quiet hill", async (_req, res, childId) => {
+  const day = await quietHillForToday(childId);
+  if (!day) return res.status(404).json({ error: "Quiet Hill is off for this child" });
+  res.json(day);
 }));
 
 worldRouter.post("/api/daily-queue/:queueId/areas/:subject/next", requireAuth, handle("next in place", async (req, res) => {

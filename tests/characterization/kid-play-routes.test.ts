@@ -13,6 +13,7 @@ import { seedSkills } from "../../server/seedSkills";
 import { adaptationEngine, deriveSignals } from "../../server/adaptationEngine";
 import { reconcileTodayQueueWithAdaptation } from "../../server/dailyQueueEngine";
 import { canFriendChallenge } from "../../server/playEngine";
+import { QUIET_HILL_VERSES, quietHillVerseFor } from "../../shared/quietHill";
 
 // Kid play slice, server half: islands, going further, treasures, challenges,
 // motivation and the parent summary, through the real routes and a real database.
@@ -101,6 +102,7 @@ describe("kid play routes", () => {
     const queue = await queueOf(child);
     const kidRoutes: Array<["get" | "post", string, object]> = [
       ["get", `/api/world/${child.id}`, {}],
+      ["get", `/api/world/${child.id}/quiet-hill`, {}],
       ["post", `/api/daily-queue/${queue.id}/areas/MATH/next`, {}],
       ["post", `/api/world/${child.id}/treasures/kite/place`, { placed: true }],
       ["post", `/api/world/${child.id}/challenge`, {}],
@@ -212,17 +214,34 @@ describe("kid play routes", () => {
       expect(view.places[0].trees[0].stage).toBe("sprout");
     });
 
-    it("shows Quiet Hill only with a devotional and never to Values Only", async () => {
-      for (const [faithMode, shows] of [["FAITH_FORWARD", true], ["VALUES_ONLY", false]] as const) {
+    it("always shows Quiet Hill in faith modes and never to Values Only", async () => {
+      for (const [faithMode, shows] of [["FAITH_FORWARD", true], ["FULL_DISCIPLESHIP", true], ["VALUES_ONLY", false]] as const) {
         const child = await makeChild("Faye", { faithMode });
-        expect((await world(child)).faith.showQuietHill).toBe(false);
+        expect((await world(child)).faith.showQuietHill).toBe(shows);
+        await queueOf(child);
+        expect((await world(child)).faith).toEqual({ showQuietHill: shows, showLensOnHome: shows });
+        const hill = await child.agent.get(`/api/world/${child.id}/quiet-hill`);
+        if (!shows) {
+          expect(hill.status).toBe(404);
+          continue;
+        }
+        expect(hill.status).toBe(200);
+        expect(hill.body).toMatchObject({ source: "built-in", translation: "BSB", scriptureText: quietHillVerseFor(day()).scriptureText });
+        expect(hill.body.activity.taps).toHaveLength(3);
+        // Opening it writes nothing and calls no AI.
+        expect(await db.select().from(devotionals).where(eq(devotionals.childId, child.id))).toHaveLength(0);
+
         await db.insert(devotionals).values({
           childId: child.id, date: day(), grade: "K", faithMode, scriptureReference: "a", scriptureText: "b",
           title: "c", explanation: "d", reflection: "e",
         } as any);
-        await queueOf(child);
-        expect((await world(child)).faith).toEqual({ showQuietHill: shows, showLensOnHome: shows });
+        expect((await child.agent.get(`/api/world/${child.id}/quiet-hill`)).body).toMatchObject({ source: "devotional", title: "c" });
       }
+    });
+
+    it("walks through every built-in verse", () => {
+      const seen = new Set(QUIET_HILL_VERSES.map((_, i) => quietHillVerseFor(day(i)).scriptureReference));
+      expect(seen.size).toBe(QUIET_HILL_VERSES.length);
     });
 
     it("invites once to a quiet place, and not again after it was shown", async () => {

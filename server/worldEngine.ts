@@ -1,3 +1,4 @@
+import { isFaithMode } from "@shared/quietHill";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
 import { startQueueItem, type AdaptableItem } from "./dailyQueueEngine";
@@ -186,14 +187,12 @@ export class WorldEngine {
 
   async getWorld(childId: string): Promise<WorldView> {
     const date = toDateStr(new Date());
-    const [{ subjects, skills }, settings, stats, progress, shown, queue, devotional, play] = await Promise.all([
+    const [{ subjects, skills }, settings, stats, progress, shown, play] = await Promise.all([
       this.placesFor(childId),
       storage.getChildSettings(childId),
       storage.getFinishedLessonStats(childId, daysAgo(INVITE_WINDOW_DAYS)),
       storage.getChildSkillProgress(childId),
       storage.getLearningSignalsByType(childId, "INVITATION_SHOWN"),
-      storage.getDailyQueue(childId, date),
-      storage.getDailyDevotional(childId, date),
       playEngine.getPlay(childId),
     ]);
 
@@ -227,8 +226,6 @@ export class WorldEngine {
       stats,
       shown.map((s) => ({ subject: String(s.data.subject), at: new Date(s.createdAt) })),
     );
-    // Today's queue may not exist yet. It gets a devotional item when there is one today.
-    const hasDevotional = queue ? queue.items.some((i) => i.type === "DEVOTIONAL") : !!devotional;
     const faithMode = settings?.faithMode ?? "FAITH_FORWARD";
     return {
       childId,
@@ -236,8 +233,8 @@ export class WorldEngine {
       places,
       invitation: invited ? { subject: invited, placeName: PLACES[invited].name } : null,
       faith: {
-        showQuietHill: hasDevotional && faithMode !== "VALUES_ONLY",
-        showLensOnHome: faithMode !== "VALUES_ONLY",
+        showQuietHill: isFaithMode(faithMode),
+        showLensOnHome: isFaithMode(faithMode),
       },
       play,
       treasures: await playEngine.getTreasures(childId, play.effects),
