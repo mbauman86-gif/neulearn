@@ -2,7 +2,7 @@
  * backdrop for login, rest and the challenge, so the child is always in one world. */
 import { KP } from "@/lib/kpColors";
 import { PLACE_H, PLACE_W } from "./placeArt";
-import { shore, type SceneLayout, type Spot } from "./layout";
+import { QUIET_HILL_H, QUIET_HILL_W, shore, type SceneLayout, type Spot } from "./layout";
 
 const FAR = 3000;
 
@@ -63,23 +63,33 @@ const Starfish = ({ x, y }: Spot) => (
   />
 );
 
-/** Grass and daisies between the places, so the island is not a flat green. */
-function Meadow({ layout }: { layout: SceneLayout }) {
-  const { island, places, placeScale } = layout;
+/** Grass, daisies and small bushes between the places, so the island is not a flat green. */
+function Meadow({ layout, taken }: { layout: SceneLayout; taken: ReadonlyArray<Spot> }) {
+  const { island, places, placeScale, quietHill } = layout;
   const w = PLACE_W * placeScale;
   const h = PLACE_H * placeScale;
   const spots: Spot[] = [];
-  for (let i = 0; i < 90 && spots.length < 34; i++) {
+  for (let i = 0; i < 140 && spots.length < 34; i++) {
     // Evenly scattered and the same on every visit.
     const x = island.cx + (((i * 0.7549 + 0.3) % 1) * 2 - 1) * (island.rx - 70);
     const y = island.cy + (((i * 0.5698 + 0.1) % 1) * 2 - 1) * (island.ry - 62);
     const inPlace = places.some((p) => x > p.x - 14 && x < p.x + w + 14 && y > p.y - 10 && y < p.y + h + 24);
-    if (!inPlace) spots.push({ x, y });
+    const inTreasure = taken.some((t) => Math.abs(x - t.x) < 42 && y > t.y - 74 && y < t.y + 18);
+    const onHill = x > quietHill.x - 12 && x < quietHill.x + QUIET_HILL_W + 12 && y > quietHill.y && y < quietHill.y + QUIET_HILL_H + 14;
+    if (!inPlace && !inTreasure && !onHill) spots.push({ x, y });
   }
   return (
     <g>
       {spots.map(({ x, y }, i) =>
-        i % 3 === 0 ? (
+        i % 5 === 1 ? (
+          <g key={i} transform={`translate(${x} ${y})`}>
+            <ellipse cx="0" cy="1" rx="25" ry="5" fill={KP.ink} opacity="0.1" />
+            <circle cx="-12" cy="-8" r="10" fill={KP["leaf-mid"]} />
+            <circle cx="12" cy="-8" r="10" fill={KP["leaf-mid"]} />
+            <circle cx="0" cy="-13" r="13" fill={KP.leaf} />
+            {i % 2 === 0 && [[-6, -14], [6, -19], [11, -7]].map(([bx, by]) => <circle key={bx} cx={bx} cy={by} r="2.8" fill={KP.coral} />)}
+          </g>
+        ) : i % 3 === 0 ? (
           <g key={i} transform={`translate(${x} ${y})`}>
             {[0, 72, 144, 216, 288].map((a) => (
               <circle key={a} cx="0" cy="-4.4" r="3.4" fill={KP.white} transform={`rotate(${a})`} />
@@ -125,7 +135,7 @@ export function SkyAndSea({ horizon, width, height }: { horizon: number; width: 
   );
 }
 
-export function IslandGround({ layout }: { layout: SceneLayout }) {
+export function IslandGround({ layout, taken }: { layout: SceneLayout; /** Where treasures stand. */ taken: ReadonlyArray<Spot> }) {
   const { width, height, horizon, island, places, plaza, placeScale, shape } = layout;
   const doors = places.map((p) => ({ x: p.x + (PLACE_W * placeScale) / 2, y: p.y + PLACE_H * placeScale * 0.72 }));
   const left = island.cx - island.rx;
@@ -154,7 +164,7 @@ export function IslandGround({ layout }: { layout: SceneLayout }) {
       <path d={shore(island, -3)} fill={KP.sand} />
       <path d={shore(island, -25)} fill={KP["grass-deep"]} />
       <path d={shore(island, -32)} fill={KP.grass} />
-      <Meadow layout={layout} />
+      <Meadow layout={layout} taken={taken} />
       {/* Paths from the middle to every place. */}
       {[[KP["sand-deep"], 38], [KP.sand, 29]].map(([color, w]) => (
         <g key={w} stroke={color as string} strokeWidth={w as number} strokeLinecap="round" fill="none">
@@ -192,8 +202,9 @@ export function IslandGround({ layout }: { layout: SceneLayout }) {
   );
 }
 
-/** A full screen sea view behind login, rest and the challenge. */
-export function SeaBackdrop({ night = false }: { night?: boolean }) {
+/** A full screen sea view behind login, rest and the challenge. Calm leaves out the sun,
+ * the far island and the trees, so nothing competes with a question. */
+export function SeaBackdrop({ night = false, calm = false }: { night?: boolean; calm?: boolean }) {
   return (
     <svg
       className="absolute inset-0 w-full h-full"
@@ -206,34 +217,37 @@ export function SeaBackdrop({ night = false }: { night?: boolean }) {
         <g>
           <rect x={-FAR} y={-FAR} width={FAR * 3} height={FAR * 3} fill={KP["sky-dusk"]} />
           <rect x={-FAR} y={-FAR} width={FAR * 3} height={FAR + 260} fill={KP["sky-night"]} />
-          <ellipse cx="512" cy="330" rx="900" ry="190" fill={KP["sky-dusk"]} />
-          <circle cx="800" cy="130" r="56" fill={KP["sun-light"]} />
-          <circle cx="824" cy="112" r="48" fill={KP["sky-night"]} />
-          {[[120, 90], [250, 170], [380, 70], [560, 120], [680, 60], [930, 220], [70, 240], [620, 210], [460, 200]].map(([x, y], i) => (
+          <ellipse cx="512" cy="1230" rx="3600" ry="1000" fill={KP["sky-dusk"]} />
+          <circle cx="630" cy="150" r="56" fill={KP["sun-light"]} />
+          <circle cx="654" cy="132" r="48" fill={KP["sky-night"]} />
+          {[[120, 90], [250, 170], [380, 70], [520, 90], [780, 80], [930, 220], [70, 240], [840, 190], [460, 200]].map(([x, y], i) => (
             <circle key={x} cx={x} cy={y} r={i % 3 ? 3.5 : 5.5} fill={KP.cream} />
           ))}
         </g>
       ) : (
         <g>
           <SkyAndSea horizon={470} width={1024} height={768} />
-          <circle cx="880" cy="110" r="96" fill={KP["sun-light"]} opacity="0.5" />
-          <circle cx="880" cy="110" r="62" fill={KP.sun} />
-          <Cloud x={150} y={110} s={1.25} drift />
-          <Cloud x={620} y={84} s={0.9} />
+          {!calm && (
+            <g>
+              <circle cx="880" cy="110" r="96" fill={KP.cream} opacity="0.45" />
+              <circle cx="880" cy="110" r="62" fill={KP.sun} />
+              <Cloud x={150} y={110} s={1.25} drift />
+              {/* The island, far away. */}
+              <path d="M610 472 Q650 408 716 424 Q770 366 838 418 Q900 406 936 472Z" fill={KP.leaf} />
+              <path d="M700 472 Q756 396 812 472Z" fill={KP.sun} />
+              <path d="M590 474 H956 Q940 484 773 484 Q606 484 590 474Z" fill={KP.sand} />
+            </g>
+          )}
           <Cloud x={960} y={270} s={1.05} />
           <Cloud x={70} y={300} s={0.8} />
-          {/* The island, far away. */}
-          <path d="M610 472 Q650 408 716 424 Q770 366 838 418 Q900 406 936 472Z" fill={KP.leaf} />
-          <path d="M700 472 Q756 396 812 472Z" fill={KP.sun} />
-          <path d="M590 474 H956 Q940 484 773 484 Q606 484 590 474Z" fill={KP.sand} />
           <Wave x={120} y={530} />
           <Wave x={470} y={512} />
           <Wave x={860} y={540} />
         </g>
       )}
-      <path d="M-3000 640 Q-300 610 150 640 Q512 596 880 640 Q1300 616 4000 640 V4000 H-3000Z" fill={night ? KP["leaf-deep"] : KP["sand-deep"]} />
-      <path d="M-3000 654 Q-300 624 150 654 Q512 610 880 654 Q1300 630 4000 654 V4000 H-3000Z" fill={night ? KP["leaf-mid"] : KP.sand} />
-      {!night && (
+      <ellipse cx="512" cy="2618" rx="3600" ry="2000" fill={night ? KP["leaf-deep"] : KP["sand-deep"]} />
+      <ellipse cx="512" cy="2634" rx="3600" ry="2000" fill={night ? KP["leaf-mid"] : KP.sand} />
+      {!night && !calm && (
         <g>
           <Palm x={66} y={690} s={1.9} />
           <Palm x={962} y={690} s={1.9} flip />

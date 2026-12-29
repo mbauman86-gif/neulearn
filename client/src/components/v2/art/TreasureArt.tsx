@@ -226,14 +226,14 @@ export function TreasureArt({
   return (
     <svg viewBox="0 0 100 100" className={className} aria-hidden focusable="false">
       {ART[id] ?? ART["star-crown"]}
-      {Array.from({ length: Math.min(sparkles, 3) }, (_, i) => (
+      {Array.from({ length: Math.min(sparkles, 2) }, (_, i) => (
         <path
           key={i}
-          d="M0 -11 Q2 -2 11 0 Q2 2 0 11 Q-2 2 -11 0 Q-2 -2 0 -11Z"
+          d="M0 -9 Q1.8 -1.8 9 0 Q1.8 1.8 0 9 Q-1.8 1.8 -9 0 Q-1.8 -1.8 0 -9Z"
           fill={KP.white}
           stroke={KP["sun-deep"]}
           strokeWidth="1.5"
-          transform={`translate(${[88, 13, 86][i]} ${[14, 24, 84][i]})`}
+          transform={`translate(${[91, 10][i]} ${[91, 11][i]})`}
         />
       ))}
     </svg>

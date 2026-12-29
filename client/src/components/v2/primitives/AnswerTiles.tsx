@@ -117,7 +117,7 @@ export function AnswerTiles({
               data-state={isRight ? "right" : isTogether ? "together" : isMissed ? "missed" : isArmed ? "armed" : "idle"}
             >
               {drawn && <Picture name={option} className="w-20 h-20 sm:w-28 sm:h-28" />}
-              <span className={drawn ? "text-[26px] sm:text-[30px]" : "text-center"}>{option}</span>
+              <span className={drawn ? "text-[26px] sm:text-[30px]" : sentences ? "px-8 text-center" : "text-center"}>{option}</span>
               {pictureMode && isNumber(option) && Number(option) <= 20 && <Dots count={Number(option)} />}
               {!oneTap && !isMissed && (
                 <span className="absolute top-2 right-3 text-kp-ocean-deep" aria-hidden>

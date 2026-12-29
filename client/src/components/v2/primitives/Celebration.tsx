@@ -14,8 +14,10 @@ const CELEBRATION_MS = 3500;
 
 // Resting places in percent of the screen, kept clear of Ari in the middle.
 const SPOTS: Array<[number, number]> = [
-  [8, 16], [22, 34], [12, 58], [27, 72], [38, 12], [61, 11], [74, 32], [88, 18], [90, 52], [73, 70], [49, 6], [5, 82],
+  [8, 16], [22, 34], [12, 58], [36, 12], [63, 11], [77, 32], [90, 18], [90, 55], [50, 8],
 ];
+// Beside the stars and the treasure, never on them.
+const EDGE_SPOTS: Array<[number, number]> = [[8, 14], [20, 34], [8, 54], [19, 76], [92, 14], [80, 34], [92, 54], [81, 76]];
 
 const PETALS = [KP.pink, KP["coral-light"], KP["berry-light"], KP.sun];
 const WINGS = [KP.berry, KP.coral, KP.sun, KP.ocean];
@@ -74,10 +76,10 @@ const MOVES: Record<CelebrationKind, string> = {
 };
 
 /** Only the moving pieces, for screens that have their own middle. */
-export function CelebrationShow({ kind }: { kind: CelebrationKind }) {
+export function CelebrationShow({ kind, edges = false }: { kind: CelebrationKind; edges?: boolean }) {
   return (
     <div className="absolute inset-0 overflow-hidden pointer-events-none" aria-hidden>
-      {SPOTS.slice(0, 11).map(([x, y], i) => (
+      {(edges ? EDGE_SPOTS : SPOTS).map(([x, y], i) => (
         <div key={i} className="absolute" style={{ left: `${x}%`, top: `${y}%`, transform: "translate(-50%, -50%)" }}>
           <div className={MOVES[kind]} style={{ animationDelay: `${(i % 5) * 110}ms` }}>
             <Piece kind={kind} i={i} />

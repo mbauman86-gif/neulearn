@@ -8,7 +8,7 @@
  */
 import type { ReactNode } from "react";
 import { KP } from "@/lib/kpColors";
-import type { PlaceSubject, TreeStage } from "@shared/places";
+import { MAX_FLOWERS, type PlaceSubject, type TreeStage } from "@shared/places";
 import { Heart } from "../art/Pictures";
 
 export const PLACE_W = 400;
@@ -39,8 +39,8 @@ const steppingStone = (x: number, y: number, n: number) => (
 const LANDMARKS: Record<PlaceSubject, ReactNode> = {
   MATH: (
     <g>
-      <path d="M-4 128 Q44 22 118 62 Q160 84 178 128Z" fill={KP["sun-deep"]} />
-      <path d="M222 128 Q260 30 330 52 Q386 70 404 128Z" fill={KP["sun-deep"]} />
+      <path d="M16 160 Q26 40 104 60 Q156 78 178 150Z" fill={KP["sun-deep"]} />
+      <path d="M222 150 Q250 34 318 54 Q378 70 384 160Z" fill={KP["sun-deep"]} />
       <path d="M78 134 Q130 -4 214 6 Q286 16 330 134Z" fill={KP.sun} />
       <path d="M132 134 Q160 24 208 22 Q184 60 188 134Z" fill={KP["sun-light"]} opacity="0.65" />
       {/* The way up the hill, counted as you go. */}
@@ -147,12 +147,82 @@ function Flower({ subject, index }: { subject: PlaceSubject; index: number }) {
   }
 }
 
-// Beds between the signs, so a speaker never hides a flower. Front row first.
-const BED_X = [168, 232, 142, 258, 116, 284, 48, 352, 24, 376];
-const FLOWER_SPOTS: Array<[number, number]> = [
-  ...BED_X.map((x, i): [number, number] => [x, i < 6 ? 243 : 228 - (i > 7 ? 14 : 0)]),
-  ...BED_X.map((x, i): [number, number] => [x + (x < 200 ? -3 : 3), i < 6 ? 214 : 196 - (i > 7 ? 14 : 0)]),
-];
+/** Something standing in the place, so flowers grow beside it and never under it. */
+export interface Standing {
+  readonly x: number;
+  readonly radius: number;
+}
+
+// The front row fills first, from the middle out. The rows behind it grow in the gaps
+// between the signs.
+const BED_X = Array.from({ length: 12 }, (_, i) => 64 + i * 24.7).sort((a, b) => Math.abs(a - 200) - Math.abs(b - 200));
+
+function flowerSpots(standing: ReadonlyArray<Standing>): Array<[number, number]> {
+  const free = BED_X.filter((x) => standing.every((s) => Math.abs(s.x - x) > s.radius));
+  const spots: Array<[number, number]> = [
+    ...BED_X.map((x): [number, number] => [x, 250]),
+    ...free.map((x): [number, number] => [x + 6, 224]),
+    ...free.map((x): [number, number] => [x - 4, 199]),
+  ];
+  return spots.slice(0, MAX_FLOWERS);
+}
+
+/** Small things that belong to a place and are there from the first day. */
+const DETAILS: Record<PlaceSubject, ReactNode> = {
+  MATH: (
+    <g>
+      <g transform="translate(40 214)">
+        <ellipse cx="0" cy="0" rx="17" ry="8" fill={KP["stone-deep"]} />
+        <ellipse cx="1" cy="-12" rx="12.5" ry="7" fill={KP.stone} />
+        <ellipse cx="-1" cy="-23" rx="8.5" ry="6" fill={KP["stone-deep"]} />
+      </g>
+      <g transform="translate(362 214)">
+        <ellipse cx="0" cy="0" rx="17" ry="8" fill={KP["stone-deep"]} />
+        <ellipse cx="0" cy="-12" rx="11" ry="7" fill={KP.stone} />
+      </g>
+    </g>
+  ),
+  READING: (
+    <g>
+      <g transform="translate(38 212)">
+        <rect x="-18" y="-6" width="36" height="10" rx="4" fill={KP["ocean-mid"]} />
+        <rect x="-14" y="-16" width="32" height="10" rx="4" fill={KP.coral} />
+        <rect x="-17" y="-26" width="29" height="10" rx="4" fill={KP.sun} />
+      </g>
+      <g transform="translate(362 214)">
+        <path d="M-5 0 L-4 -14 H4 L5 0Z" fill={KP.cream} />
+        <path d="M-16 -12 Q-14 -30 0 -30 Q14 -30 16 -12Z" fill={KP.coral} />
+        <circle cx="-6" cy="-20" r="3" fill={KP.cream} />
+        <circle cx="6" cy="-22" r="2.6" fill={KP.cream} />
+      </g>
+    </g>
+  ),
+  CHARACTER: (
+    <g>
+      <g transform="translate(40 214)">
+        <path d="M-13 -20 H9 L12 2 H-15Z" fill={KP.ocean} />
+        <path d="M10 -6 L24 -22" stroke={KP["ocean-mid"]} strokeWidth="6" strokeLinecap="round" />
+        <path d="M-12 -16 Q-28 -10 -14 -2" stroke={KP["ocean-mid"]} strokeWidth="5" fill="none" />
+      </g>
+      <g transform="translate(360 212)">
+        <path d="M-14 -14 H14 L10 4 H-10Z" fill={KP["bark-light"]} />
+        <circle cx="-6" cy="-19" r="7" fill={KP.leaf} />
+        <circle cx="6" cy="-19" r="7" fill={KP["leaf-mid"]} />
+        <circle cx="0" cy="-25" r="6" fill={KP.pink} />
+      </g>
+    </g>
+  ),
+  SCIENCE: (
+    <g transform="translate(334 178)">
+      <ellipse cx="0" cy="-8" rx="13" ry="10" fill={KP["leaf-light"]} />
+      <circle cx="-7" cy="-17" r="5.5" fill={KP["leaf-light"]} />
+      <circle cx="7" cy="-17" r="5.5" fill={KP["leaf-light"]} />
+      <circle cx="-7" cy="-17.5" r="2.7" fill={KP.ink} />
+      <circle cx="7" cy="-17.5" r="2.7" fill={KP.ink} />
+      <path d="M-6 -7 Q0 -2 6 -7" stroke={KP.ink} strokeWidth="2.4" strokeLinecap="round" fill="none" />
+    </g>
+  ),
+};
 
 // ---------- trees: one per practiced skill ----------
 
@@ -216,27 +286,32 @@ export interface PlaceGrowth {
 export function PlaceArt({
   subject,
   growth,
+  standing = [],
   newFlower = false,
   grownSkillIds,
 }: {
   subject: PlaceSubject;
   growth: PlaceGrowth;
+  /** Signs, a gate or Ari, in this place's own coordinates. */
+  standing?: ReadonlyArray<Standing>;
   /** The child just came home: the newest flower pops up. */
   newFlower?: boolean;
   /** Trees that are taller than last time stretch once. */
   grownSkillIds?: ReadonlySet<string>;
 }) {
   const { flowerSizes, trees } = growth;
-  const sizes = flowerSizes.slice(0, FLOWER_SPOTS.length);
+  const spots = flowerSpots(standing);
+  const sizes = flowerSizes.slice(0, spots.length);
   // Past 20 lessons a finish makes a flower bigger instead of adding one.
-  const newest = sizes.length < FLOWER_SPOTS.length ? sizes.length - 1 : Math.max(0, sizes.lastIndexOf(Math.max(...sizes)));
+  const newest = flowerSizes.every((size) => size === 1) ? sizes.length - 1 : Math.max(0, sizes.lastIndexOf(Math.max(...sizes)));
   const planted = sizes
-    .map((size, i) => ({ size, i, x: FLOWER_SPOTS[i][0], y: FLOWER_SPOTS[i][1] }))
+    .map((size, i) => ({ size, i, x: spots[i][0], y: spots[i][1] }))
     .sort((a, b) => a.y - b.y);
 
   return (
     <g data-testid={`v2-place-art-${subject.toLowerCase()}`}>
       {LANDMARKS[subject]}
+      {DETAILS[subject]}
       <g data-testid={`v2-trees-${subject.toLowerCase()}`} data-count={trees.length}>
         {trees
           .slice(0, TREE_SPOTS.length)
@@ -251,9 +326,21 @@ export function PlaceArt({
           ))}
       </g>
       {/* A new place is not empty: soil waits for the first flowers. */}
-      {sizes.length < 6 &&
-        [[142, 242], [258, 242]].map(([x, y]) => (
-          <ellipse key={x} cx={x} cy={y} rx="40" ry="8" fill={KP.bark} opacity="0.55" />
+      {sizes.length === 0 && subject !== "SCIENCE" &&
+        [[126, 238], [274, 238]].map(([x, y]) => (
+          <g key={x}>
+            <ellipse cx={x} cy={y} rx="46" ry="11" fill={KP.bark} opacity="0.7" />
+            {[-24, 0, 24].map((dx) => (
+              <path
+                key={dx}
+                d={`M${x + dx} ${y} q-7 -2 -8 -10 q8 0 8 10 q0 -8 8 -11 q1 9 -8 11Z`}
+                fill={KP["leaf-light"]}
+                stroke={KP["leaf-mid"]}
+                strokeWidth="1.6"
+                strokeLinejoin="round"
+              />
+            ))}
+          </g>
         ))}
       <g data-testid={`v2-flowers-${subject.toLowerCase()}`} data-count={sizes.length}>
         {planted.map(({ size, i, x, y }) => (

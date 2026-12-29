@@ -146,7 +146,7 @@ export function ChallengeRound({ childId, source, best, reveal, pictureMode = fa
     return (
       <KidPanel label="Star game" testId="v2-challenge-ask" mood={isTalking ? "talk" : "wave"}>
         <div className="flex items-end gap-3">
-          <div className="w-20 h-24"><FlagArt /></div>
+          <div className="h-24 w-20 shrink-0"><FlagArt /></div>
           <p className="max-w-[270px] text-left font-kp font-extrabold text-[24px] leading-tight text-kp-ink">{ask}</p>
         </div>
         <div className="flex items-center gap-10">
@@ -163,10 +163,10 @@ export function ChallengeRound({ childId, source, best, reveal, pictureMode = fa
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-kp-sky" role="dialog" aria-modal="true" aria-label="Star game" data-testid="v2-challenge-round">
-      <div className="fixed inset-0"><SeaBackdrop /></div>
+      <div className="fixed inset-0"><SeaBackdrop calm /></div>
       {outcome ? (
         <div className="relative min-h-[100dvh] flex flex-col items-center justify-center gap-4 px-4 py-6 text-center" data-testid="v2-challenge-result" data-result={outcome.result}>
-          <CelebrationShow kind={outcome.result === "played" ? "petals" : "lanterns"} />
+          <CelebrationShow kind={outcome.result === "played" ? "petals" : "lanterns"} edges />
           <StarRow filled={outcome.score} total={outcome.total} best={outcome.best} />
           <p className="relative max-w-xl rounded-[36px] bg-kp-cream px-8 py-3 font-kp font-extrabold text-[28px] sm:text-[36px] leading-tight text-kp-ink shadow-md">
             {RESULT_LINES[outcome.result]}
@@ -189,10 +189,10 @@ export function ChallengeRound({ childId, source, best, reveal, pictureMode = fa
         </div>
       ) : (
         <div className="relative min-h-[100dvh] flex flex-col items-center gap-5 px-4 py-4">
-          <div className="flex w-full max-w-5xl items-end justify-between gap-2">
+          <div className="flex w-full max-w-5xl flex-col-reverse items-center justify-between sm:flex-row sm:items-end sm:gap-2">
             <AriCub mood={picked?.right ? "cheer" : isTalking ? "talk" : "idle"} className="hidden sm:block w-28 h-28" />
             <StarRow filled={stars} total={round.total} best={round.best} />
-            <KidButton label="Stop playing" onClick={onClose} className="self-start" data-testid="v2-challenge-leave">
+            <KidButton label="Stop playing" onClick={onClose} className="self-end sm:self-start" data-testid="v2-challenge-leave">
               <X size={32} strokeWidth={3} aria-hidden />
             </KidButton>
           </div>

@@ -136,7 +136,10 @@ export function LessonPlayerCub(props: LessonPlayerCubProps) {
 
   const playShow = (mode: "auto" | "replay") => {
     setActive(-1);
-    const before = [show.intro, show.problem].filter((l) => l.trim());
+    // By itself Ari keeps the talking short, so the pictures start soon. "Show me again"
+    // says all of it.
+    const intro = mode === "auto" ? (show.intro.match(/^(?:[^.!?]+[.!?]+\s*){1,2}/)?.[0] ?? show.intro).trim() : show.intro;
+    const before = [intro, show.problem].filter((l) => l.trim());
     const lines = [...before, ...show.steps.map((s) => s.instruction), show.answer].filter((l) => l.trim());
     void speakSequence(lines, { mode, onLine: (i) => setActive(i - before.length) }).then((heard) => {
       if (heard) setActive(show.steps.length);
@@ -163,7 +166,7 @@ export function LessonPlayerCub(props: LessonPlayerCubProps) {
     <div className="kp-root relative flex min-h-[100dvh] flex-col font-kp text-kp-ink" data-testid="v2-lesson-player-cub" data-step={currentStep}>
       <LessonBackdrop subject={subject} />
       {currentStep !== "done" && (
-        <header className="relative z-20 flex items-start justify-between gap-2 px-3 pt-2 sm:px-6">
+        <header className="relative z-20 flex items-start justify-between px-[3px] pt-2 sm:px-6">
           <ProgressChip currentStep={currentStep} onStepTap={props.onStepTap} />
           <div className="pt-2">
             <FaithLensButton

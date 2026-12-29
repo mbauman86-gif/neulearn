@@ -29,14 +29,14 @@ export function CountingObjects({ countables }: { countables: Countables }) {
   };
 
   const size = total <= 10 ? "w-14 h-14 sm:w-[72px] sm:h-[72px]" : "w-9 h-9 sm:w-12 sm:h-12";
-  const perRow = total <= 10 ? 5 : 7;
+  const perRow = 5;
   let start = 0;
   return (
     <button
       type="button"
       onClick={(e) => count(e.target)}
       aria-label={`Count the ${countables.object}s. ${counted.length} counted.`}
-      className="flex min-h-[96px] max-w-full items-center justify-center gap-3 sm:gap-5 rounded-[32px] border-b-[6px] border-kp-leaf-mid bg-kp-leaf-light px-4 sm:px-6 py-3 shadow-md"
+      className="flex min-h-[96px] max-w-full flex-wrap items-center justify-center gap-3 sm:gap-5 rounded-[32px] border-b-[6px] border-kp-leaf-mid bg-kp-leaf-light px-4 sm:px-6 py-3 shadow-md"
       data-testid="v2-counting-objects"
       data-counted={counted.length}
     >

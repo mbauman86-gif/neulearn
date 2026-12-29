@@ -23,7 +23,7 @@ export function LessonBackdrop({ subject }: { subject: PlaceSubject }) {
       </defs>
       <rect x="-2000" y="-2000" width="5000" height="2001" fill={KP.sky} />
       <rect x="-2000" width="5000" height="768" fill="url(#kp-lesson-sky)" />
-      <Cloud x={560} y={150} s={0.9} />
+      <Cloud x={650} y={62} s={0.8} />
       <Cloud x={90} y={210} s={0.8} />
       <Cloud x={960} y={230} s={0.8} />
       <g fill={far} opacity="0.5">

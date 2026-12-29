@@ -141,7 +141,7 @@ function Sign({
         <Picture name={skillPicture(item.skillName, item.subject)} />
         <span className="sr-only">{item.title}</span>
         {item.section === "stretch" && (
-          <svg viewBox="-12 -12 24 24" className="absolute -top-2 -right-2 w-9 h-9" aria-hidden>
+          <svg viewBox="-12 -12 24 24" className="absolute -top-2 -right-2" style={{ width: size * 0.34 }} aria-hidden>
             <circle r="11" fill={KP.berry} />
             <path d="M0 -8 Q1.4 -1.4 8 0 Q1.4 1.4 0 8 Q-1.4 1.4 -8 0 Q-1.4 -1.4 0 -8Z" fill={KP.cream} />
           </svg>
@@ -230,6 +230,11 @@ export function IslandScene(props: IslandSceneProps) {
     height: PLACE_H * layout.placeScale,
   }));
 
+  const placed = treasures.flatMap((t) => {
+    const spot = layout.treasures[TREASURES.findIndex((x) => x.id === t.id)];
+    return spot ? [{ ...t, spot }] : [];
+  });
+
   // Coming home: the view moves to the place that grew, then back out.
   const [focus, setFocus] = useState<PlaceSubject | null>(null);
   const homeSubject = homecoming?.subject ?? null;
@@ -270,6 +275,15 @@ export function IslandScene(props: IslandSceneProps) {
       ? { x: layout.quietHill.x - 4, y: layout.quietHill.y + QUIET_HILL_H + 4 }
       : layout.ariHome;
 
+  /** Flowers grow beside what stands in a place, never under it. */
+  const standingIn = (box: (typeof boxes)[number]) => {
+    const ariHere = ariBox === box;
+    const { ari, signs } = slotsFor(box.place.items.length, ariHere, box.width);
+    const spots = box.place.items.length ? signs.map((x) => ({ x, radius: 30 })) : [{ x: box.width / 2, radius: 50 }];
+    if (ari !== null) spots.push({ x: ari, radius: 44 });
+    return spots.map(({ x, radius }) => ({ x: x / layout.placeScale, radius }));
+  };
+
   const invited = boxes.find((b) => b.place.subject === invitation);
   const busy = opening !== null;
 
@@ -297,36 +311,36 @@ export function IslandScene(props: IslandSceneProps) {
             aria-hidden
             focusable="false"
           >
-            <IslandGround layout={layout} />
+            <IslandGround layout={layout} taken={placed.map((t) => t.spot)} />
             {quietHill && (
               <g transform={`translate(${layout.quietHill.x} ${layout.quietHill.y})`}><QuietHillArt /></g>
             )}
-            {boxes.map(({ place, x, y }) => (
-              <g key={place.subject} transform={`translate(${x} ${y}) scale(${layout.placeScale})`}>
-                <PlaceArt
-                  subject={place.subject}
-                  growth={place.growth}
-                  newFlower={homecoming?.subject === place.subject && homecoming.newFlower}
-                  grownSkillIds={homecoming?.subject === place.subject ? homecoming.grownSkillIds : undefined}
-                />
-              </g>
-            ))}
+            {boxes.map((box) => {
+              const { place, x, y } = box;
+              return (
+                <g key={place.subject} transform={`translate(${x} ${y}) scale(${layout.placeScale})`}>
+                  <PlaceArt
+                    subject={place.subject}
+                    growth={place.growth}
+                    standing={standingIn(box)}
+                    newFlower={homecoming?.subject === place.subject && homecoming.newFlower}
+                    grownSkillIds={homecoming?.subject === place.subject ? homecoming.grownSkillIds : undefined}
+                  />
+                </g>
+              );
+            })}
           </svg>
 
-          {treasures.map(({ id, sparkles }) => {
-            const spot = layout.treasures[TREASURES.findIndex((t) => t.id === id)];
-            if (!spot) return null;
-            return (
-              <div
-                key={id}
-                className="absolute pointer-events-none animate-kp-pop"
-                style={{ left: spot.x - TREASURE_SIZE / 2, top: spot.y - TREASURE_SIZE, width: TREASURE_SIZE, height: TREASURE_SIZE }}
-                data-testid={`v2-placed-treasure-${id}`}
-              >
-                <TreasureArt id={id} sparkles={sparkles} />
-              </div>
-            );
-          })}
+          {placed.map(({ id, sparkles, spot }) => (
+            <div
+              key={id}
+              className="absolute pointer-events-none animate-kp-pop"
+              style={{ left: spot.x - TREASURE_SIZE / 2, top: spot.y - TREASURE_SIZE, width: TREASURE_SIZE, height: TREASURE_SIZE }}
+              data-testid={`v2-placed-treasure-${id}`}
+            >
+              <TreasureArt id={id} sparkles={Math.min(sparkles, 1)} />
+            </div>
+          ))}
 
           {quietHill && (
             <button

@@ -499,13 +499,13 @@ test("with Lots, Ari offers a game after an activity", async ({ page }) => {
 test("a child who loves challenges: the island leans in, the parent sees why, and Undo reverts it", async ({ page, browser }) => {
   const { parent, child } = await seedFamily(db, { name: "Elijah" });
   await seedLessons(db, child.id, "MATH", 3);
-  await seedSignals(db, child.id, "CHALLENGE_OFFERED", 4);
-  await seedSignals(db, child.id, "CHALLENGE_ACCEPTED", 4, { source: "offer" });
   const kid = await (await browser.newContext({ viewport: TABLET, baseURL: "http://localhost:5000" })).newPage();
   await openIsland(kid, child);
   await expect(kid.getByTestId("v2-challenge-flag")).toHaveAttribute("data-flag", "normal");
 
-  // Any motivation moment lets the read catch up.
+  // Four offers, all taken. Any motivation moment then lets the read catch up.
+  await seedSignals(db, child.id, "CHALLENGE_OFFERED", 4);
+  await seedSignals(db, child.id, "CHALLENGE_ACCEPTED", 4, { source: "offer" });
   await kid.getByTestId("v2-treasure-chest-button").click();
   await kid.getByTestId("v2-treasure-chest-close").click();
   await expect(kid.getByTestId("v2-challenge-flag")).toHaveAttribute("data-flag", "glowing");
@@ -610,4 +610,98 @@ test("with reduced motion nothing flies or bounces, and growth still shows", asy
     root.getAnimations({ subtree: true }).flatMap((a) => (a instanceof CSSAnimation && a.animationName !== "kp-fade" ? [a.animationName] : [])),
   );
   expect(moving).toEqual([]);
+});
+
+const BIG_SUM = {
+  questionId: "h1", prompt: "What is 12 + 7?", type: "choice", options: ["19", "18", "20"], correctAnswer: "19", hint: "Start at 12 and count up 7.",
+};
+const KIND_CHOICES = {
+  questionId: "h2", prompt: "You spill some water by accident. What is a good thing to do?", type: "choice",
+  options: ["Hide it", "Blame a friend", "Tell someone and help clean up", "Leave it there"], correctAnswer: "Tell someone and help clean up", hint: "Pick the choice that is honest.",
+};
+
+/** Nothing sticks out sideways, of the screen or of its own box. Signs have their own check
+ * (expectTidyIsland): the bonus star sits on their rim on purpose. */
+async function expectFits(page: Page, where: string) {
+  const out = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    return Array.from(document.querySelectorAll<HTMLElement>("button:not([data-item-id]), p, h1, h2")).flatMap((el) => {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0) return [];
+      const cut = r.left < -1 || r.right > width + 1 || el.scrollWidth > el.clientWidth + 2;
+      return cut && !el.classList.contains("sr-only") ? [`${el.tagName} ${el.dataset.testid ?? el.textContent?.slice(0, 30)}`] : [];
+    });
+  });
+  expect(out, `cut off on ${where}`).toEqual([]);
+}
+
+for (const [shape, viewport] of [["phone", { width: 390, height: 844 }], ["portrait", { width: 768, height: 1024 }]] as const) {
+  test(`lessons, the chest and the star game fit a ${shape} screen`, async ({ page }, testInfo) => {
+    await page.setViewportSize(viewport);
+    const { child } = await seedFamily(db);
+    await seedLessons(db, child.id, "MATH", 9);
+    const look = async (name: string) => {
+      await expectFits(page, name);
+      await expectBigTargets(page);
+      await page.waitForTimeout(500);
+      await page.screenshot({ path: testInfo.outputPath(`${shape}-${name}.png`), fullPage: true });
+    };
+    const lessonId = await seedLesson(db, child.id, { status: "READY", questions: [BIG_SUM, KIND_CHOICES] });
+    await loginChild(page, child);
+
+    await page.goto(`/v2/child/lesson/${lessonId}`);
+    await expect(page.getByTestId("v2-lesson-goal")).toBeVisible();
+    await look("goal");
+    await page.getByTestId("v2-ready-advance-button").click();
+    await page.getByTestId("v2-ready-advance-button").click();
+    await expect(page.getByTestId("v2-counting-objects")).toBeVisible();
+    await look("big-sum");
+    await answer(page.getByTestId("v2-assessment-option-0"));
+    await expect(page.getByTestId("v2-assessment-question")).toContainText("You spill");
+    // Words only: the first tap reads the tile, it does not answer.
+    await page.getByTestId("v2-assessment-option-0").click();
+    await expect(page.getByTestId("v2-assessment-option-0")).toHaveAttribute("data-state", "armed");
+    await look("sentences");
+
+    await page.goto("/v2/child/today");
+    await expect(page.getByTestId("v2-today-cub")).toBeVisible();
+    await page.getByTestId("v2-treasure-chest-button").click();
+    await look("chest");
+    await page.getByTestId("v2-treasure-chest-close").click();
+    await page.getByTestId("v2-challenge-flag").click();
+    await look("ask");
+    await playRound(page, () => page.getByTestId("v2-challenge-start").click(), 2, () => look("challenge"));
+    await look("result");
+    await page.getByTestId("v2-challenge-done").click();
+    await page.getByTestId("v2-break-button").click();
+    await look("rest");
+  });
+}
+
+test("picture, tap and audio leans still change what the child gets", async ({ page }) => {
+  const shown: Record<string, { presentation: string | null; height: number; drawn: number }> = {};
+  for (const lean of [null, "picture", "tap", "audio"]) {
+    const { child } = await seedFamily(db, { subjects: ["READING"] });
+    if (lean) await seedState(db, child.id, { preferred_modality: lean });
+    const lessonId = await seedLesson(db, child.id, { status: "READY", subject: "READING", skill: "Rhyming Words" });
+    await loginChild(page, child);
+    await page.goto(`/v2/child/lesson/${lessonId}`);
+    await page.getByTestId("v2-ready-advance-button").click();
+    await page.getByTestId("v2-ready-advance-button").click();
+    const tile = page.getByTestId("v2-assessment-option-0");
+    await expect(tile).toBeVisible();
+    if (lean === "audio") {
+      // Each option lights up as it is read, without a tap.
+      await expect(tile).toHaveClass(/ring-kp-sun/, { timeout: 15_000 });
+      await expect(tile).toHaveAttribute("data-state", "idle");
+    }
+    shown[lean ?? "none"] = {
+      presentation: await tile.getAttribute("data-presentation"),
+      height: (await tile.boundingBox())!.height,
+      drawn: await tile.locator('svg[viewBox="0 0 100 100"]').count(),
+    };
+  }
+  expect(shown.none).toMatchObject({ presentation: "default", drawn: 0 });
+  expect(shown.picture).toMatchObject({ presentation: "picture", drawn: 1 });
+  expect(shown.tap.height).toBeGreaterThan(shown.none.height);
 });

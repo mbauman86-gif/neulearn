@@ -35,7 +35,7 @@ export function ProgressChip({ currentStep, onStepTap }: ProgressChipProps) {
             disabled={!tappable}
             onClick={tappable ? () => onStepTap(step) : undefined}
             // The stone is small; the area to tap is a full 64px.
-            className="flex h-16 w-14 sm:w-[72px] items-end justify-center pb-1"
+            className="flex h-16 w-16 sm:w-[72px] items-end justify-center pb-1"
             aria-label={`${STEP_LABELS[step]}${i === current ? ", you are here" : i < current ? ", look again" : ""}`}
             aria-current={i === current ? "step" : undefined}
             data-testid={`v2-progress-segment-${step}`}
@@ -49,7 +49,7 @@ export function ProgressChip({ currentStep, onStepTap }: ProgressChipProps) {
         );
       })}
       <div
-        className="pointer-events-none absolute bottom-[18px] left-0 flex w-14 sm:w-[72px] justify-center transition-transform duration-500 ease-out"
+        className="pointer-events-none absolute bottom-[18px] left-0 flex w-16 sm:w-[72px] justify-center transition-transform duration-500 ease-out"
         style={{ transform: `translateX(${current * 100}%)` }}
         aria-hidden
       >

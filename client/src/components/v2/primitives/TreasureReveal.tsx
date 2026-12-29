@@ -34,7 +34,12 @@ export function TreasureReveal({ treasures, style, onDone }: TreasureRevealProps
     <div className="relative z-10 flex flex-1 flex-col items-center justify-center gap-2 px-4 text-center" data-testid="v2-treasure-reveal" data-style={style}>
       <div className="relative flex items-end justify-center gap-4">
         {style !== "soft" && (
-          <span className={`absolute inset-0 m-auto rounded-full bg-kp-sun-light animate-kp-glow ${style === "big" ? "w-[380px] h-[380px]" : "w-64 h-64"} max-w-full`} aria-hidden />
+          <span
+            className={`absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 ${style === "big" ? "h-[350px] w-[350px] sm:h-[400px] sm:w-[400px]" : "h-72 w-72 sm:h-80 sm:w-80"}`}
+            aria-hidden
+          >
+            <span className="block h-full w-full rounded-full bg-kp-cream animate-kp-glow" />
+          </span>
         )}
         {treasures.map((treasure, i) => (
           <div
@@ -47,7 +52,7 @@ export function TreasureReveal({ treasures, style, onDone }: TreasureRevealProps
           </div>
         ))}
       </div>
-      <p className="relative rounded-full bg-kp-cream px-7 py-2 font-kp font-extrabold text-[30px] sm:text-[36px] text-kp-ink shadow-md">
+      <p className="relative mt-3 rounded-full bg-kp-cream px-7 py-2 font-kp font-extrabold text-[30px] sm:text-[36px] text-kp-ink shadow-md">
         {treasures.map((t) => t.name).join(" and ")}
       </p>
       <div className="flex items-end justify-center gap-4">

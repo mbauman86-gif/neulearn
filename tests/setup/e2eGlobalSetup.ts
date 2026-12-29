@@ -203,7 +203,8 @@ export default async function setup() {
   // What Ari says on the Show step (LessonPlayerCub), one line at a time.
   const teach = referenceLesson.teachPhase;
   const showLines = [
-    teach?.conceptExplanation,
+    // By itself Ari says the first two sentences of the explanation.
+    teach?.conceptExplanation?.match(/^(?:[^.!?]+[.!?]+\s*){1,2}/)?.[0].trim(),
     teach?.workedExample?.problem,
     ...(teach?.workedExample?.steps ?? []).map((s) => s.instruction),
     teach?.workedExample?.answer,

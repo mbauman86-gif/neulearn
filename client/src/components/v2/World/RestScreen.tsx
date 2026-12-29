@@ -18,7 +18,7 @@ export function RestScreen({ onWake, onSwitchChild }: { onWake: () => void; onSw
   return (
     <div className="fixed inset-0 z-50 overflow-hidden animate-kp-fade" data-testid="v2-rest-screen">
       <SeaBackdrop night />
-      <div className="absolute inset-0 flex flex-col items-center justify-end pb-[9vh]">
+      <div className="absolute inset-0 flex flex-col items-center justify-end pb-[140px] sm:pb-[9vh]">
         <button
           type="button"
           onClick={onWake}

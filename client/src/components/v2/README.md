@@ -13,19 +13,23 @@ The "v2" namespace holds the new visual rebuild born from `.stitch/BRIEF.md` + `
 
 | Component | Purpose |
 |---|---|
-| `LessonPlayerCub/` | The Cub-register lesson player (K-2) — single transforming canvas, karaoke read-along, persistent affordances. Replaces `AdaptiveLessonPlayer.tsx` for K-2 grades. |
-| `primitives/ProgressChip.tsx` | Five-segment Goal→Show→Try→Check→Done indicator. Reused on every lesson screen. |
-| `primitives/CurrencyStrip.tsx` | Three-pill Depth/Explore/Comeback chrome. |
-| `primitives/FaithLensButton.tsx` | Open-book glyph with warm-gold halo. Always visible, opt-in to reveal scripture + scholarly perspective. |
-| `primitives/KaraokeText.tsx` | Word-level highlighted read-along. Soft warm-amber radial glow follows the voice. |
-| `primitives/SpeedChip.tsx` | 0.7× / 0.85× / 1.0× speed selector for karaoke playback. |
-| `primitives/StuckButton.tsx` + `BreakButton.tsx` | Bottom-chrome ghost-outline pills. |
-| `primitives/ReadyAdvanceButton.tsx` | "Ready?" + circular amber arrow with gentle pulse. |
-| `primitives/AriCub.tsx` | Placeholder Cub Ari illustration. **TODO: replace with commissioned-illustrator asset (see DESIGN.md §9.2).** |
+| `World/` | Ari's Island, the kid home. `IslandScene` draws the island and puts real buttons on it, `layout.ts` holds the landscape, portrait and phone layouts, `placeArt.tsx` the places and how they grow, `Seascape.tsx` everything around them. Also the treasure chest, beat-your-best round, Quiet Hill and Rest. |
+| `LessonPlayerCub/` | The kid lesson: Goal, Show, Try, Check, Done, inside the place it belongs to. |
+| `art/` | Pictures and treasures as SVG. Decorative: whatever shows one also says it. |
+| `primitives/AriCub.tsx` | Ari, one drawing with moods. |
+| `primitives/KidButton.tsx` | The chunky button for kid screens. |
+| `primitives/AnswerTiles.tsx` | Answer tiles, shared by lessons and the challenge. |
+| `primitives/AssessmentQuestion.tsx` | One question: prompt, counting objects, tiles, retry after a miss. |
+| `primitives/Celebration.tsx`, `TreasureReveal.tsx`, `StarRow.tsx` | What happens after a finish. |
+| `primitives/ProgressChip.tsx` | Stepping stones with Ari on them. |
+| `primitives/FaithLensButton.tsx` | Open-book glyph with warm-gold halo. Opt-in to reveal scripture + perspective. |
+| `primitives/KaraokeText.tsx`, `SpeedChip.tsx`, `CurrencyStrip.tsx` | Kept for the Wise register. Not used on kid screens. |
 
 ## Design tokens
 
-All components consume tokens from `tailwind.config.ts` under the `nl-*` namespace (`nl-canvas`, `nl-amber-500`, `nl-faith`, etc.). NEVER hard-code hex values in components — if a value's missing from the config, add it there.
+Kid screens use the `kp-*` tokens from `client/src/lib/kpColors.ts` (the same file feeds Tailwind and the SVG art). Older screens use `nl-*` from `tailwind.config.ts`. NEVER hard-code hex values in components — if a value's missing, add it there.
+
+Rules that are easy to break on kid screens: every line a child needs is spoken (`childCopy.ts`), tap targets are at least 64px and never move, and everything rests in its final place when the device asks for reduced motion.
 
 ## Fonts
 
@@ -36,8 +40,6 @@ Three font families are loaded in `client/index.html`:
 
 ## TODOs (next pass)
 
-- [ ] Other 5 screens: Lesson Player Wise, Today Cub, Today Wise, Parent Dashboard, Welcome
+- [ ] Other screens: Lesson Player Wise, Today Wise, Parent Dashboard, Welcome
 - [ ] Wire `KaraokeText` to a new `/api/audio-cache/:hash` endpoint backed by `lesson_audio_cache` table
-- [ ] Wire intervention/anti-stuck signals into the lesson player
-- [ ] Replace `AriCub` placeholder with commissioned illustration
 - [ ] Add Spanish localization scaffolding

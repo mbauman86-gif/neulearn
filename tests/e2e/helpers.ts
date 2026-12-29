@@ -61,16 +61,17 @@ export const RHYME_QUESTIONS = [
 export async function seedLesson(
   db: Db,
   childId: string,
-  options: { subject?: string; skill?: string; daysAgo?: number; minutes?: number; right?: 0 | 1 | 2; status?: string } = {},
+  options: { subject?: string; skill?: string; daysAgo?: number; minutes?: number; right?: 0 | 1 | 2; status?: string; questions?: object[] } = {},
 ): Promise<string> {
-  const { subject = "MATH", skill = "Count to 10", daysAgo = 0, minutes = -60, right = 2, status = "COMPLETED" } = options;
+  const { subject = "MATH", skill = "Count to 10", daysAgo = 0, minutes = -60, right = 2, status = "COMPLETED", questions = RHYME_QUESTIONS } = options;
   const when = at(daysAgo, minutes);
   const { rows } = await db.query(
     `insert into lesson_instances
        (child_id, difficulty_used, mode_used, subject, title, objective, target_skill_name, steps, assessment, status, date, created_at, completed_at)
      values ($1, 'easy', 'hands_on', $2, $3, $3, $3, '[]'::json, $4::json, $5, $6, $7, $8) returning id`,
-    [childId, subject, skill, JSON.stringify({ questions: RHYME_QUESTIONS }), status, when.toISOString().slice(0, 10), when, status === "COMPLETED" ? when : null],
+    [childId, subject, skill, JSON.stringify({ questions }), status, when.toISOString().slice(0, 10), when, status === "COMPLETED" ? when : null],
   );
+  if (status !== "COMPLETED") return rows[0].id;
   for (const [i, question] of RHYME_QUESTIONS.entries()) {
     await db.query(
       `insert into lesson_attempts (lesson_instance_id, child_id, question_id, child_answer, correct_answer, is_correct, attempt_number, timestamp)
