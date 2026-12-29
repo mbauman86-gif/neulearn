@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, json, boolean, index } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, json, boolean, index, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import type { Countables } from "./countables";
@@ -429,6 +429,20 @@ export const lessonAudioCache = pgTable("lesson_audio_cache", {
   // Last time we played this back. Useful for cache eviction policy later.
   lastPlayedAt: timestamp("last_played_at"),
 });
+
+// Which families have been served which cached audio clip. The cache itself is shared
+// (same text = same clip, which saves cost), but a clip can hold a family's own words,
+// such as a child's name. GET /api/audio-cache/:id only serves a clip to a family that
+// has its own grant here, written when that family asked for the clip.
+export const lessonAudioCacheFamilies = pgTable(
+  "lesson_audio_cache_families",
+  {
+    cacheId: varchar("cache_id").notNull().references(() => lessonAudioCache.id, { onDelete: "cascade" }),
+    parentId: varchar("parent_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.cacheId, t.parentId] })],
+);
 
 // Lesson step structure for AI-generated lessons
 export type LessonInstanceStep = {

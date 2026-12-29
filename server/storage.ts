@@ -4,6 +4,7 @@ import {
   skills, childSkillProgress, taskSkills, taskOutcomes,
   lessonTemplates, lessonInstances, lessonAttempts, parentLessons,
   lessonAudioCache,
+  lessonAudioCacheFamilies,
   avatarState, badgeDefinitions, earnedBadges, inventoryItems, childInventory, levelThresholds,
   worldDefinitions, worldTools, childWorldProgress, childWorldTools, journeyTiles,
   buddyLinks, activityEvents, activityReactions,
@@ -4741,6 +4742,19 @@ export class DbStorage implements IStorage {
       .update(lessonAudioCache)
       .set({ lastPlayedAt: new Date() })
       .where(eq(lessonAudioCache.id, id));
+  }
+
+  async grantAudioCacheToFamily(cacheId: string, parentId: string): Promise<void> {
+    await db.insert(lessonAudioCacheFamilies).values({ cacheId, parentId }).onConflictDoNothing();
+  }
+
+  async familyHasAudioCacheGrant(cacheId: string, parentId: string): Promise<boolean> {
+    const [row] = await db
+      .select({ cacheId: lessonAudioCacheFamilies.cacheId })
+      .from(lessonAudioCacheFamilies)
+      .where(and(eq(lessonAudioCacheFamilies.cacheId, cacheId), eq(lessonAudioCacheFamilies.parentId, parentId)))
+      .limit(1);
+    return !!row;
   }
 
   // ============================================
