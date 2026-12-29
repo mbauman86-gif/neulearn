@@ -14,6 +14,7 @@ import express, {
 } from "express";
 
 import { registerRoutes } from "./routes";
+import { previewGate } from "./previewGate";
 
 export function log(message: string, source = "express") {
   const formattedTime = new Date().toLocaleTimeString("en-US", {
@@ -27,6 +28,10 @@ export function log(message: string, source = "express") {
 }
 
 export const app = express();
+
+// Family-only preview gate. No-op unless PREVIEW_GATE_PASSWORD is set.
+// Registered before everything else so pages, assets and API are all covered.
+app.use(previewGate);
 
 declare module 'http' {
   interface IncomingMessage {
