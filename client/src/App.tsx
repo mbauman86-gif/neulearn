@@ -10,6 +10,7 @@ import ChildLogin from "./components/ChildLogin";
 import { ChildShell } from "./components/ChildShell";
 import ParentLayout from "./components/ParentLayout";
 import HomePage from "./pages/parent/HomePage";
+import SkillEvidencePage from "./pages/parent/SkillEvidencePage";
 import LessonsPage from "./pages/parent/LessonsPage";
 import CommunityPage from "./pages/parent/CommunityPage";
 import BillingPage from "./pages/parent/settings/BillingPage";
@@ -131,6 +132,14 @@ function Router() {
         {() => (
           <ProtectedParentRoute>
             <ProfilePage />
+          </ProtectedParentRoute>
+        )}
+      </Route>
+
+      <Route path="/parent/child/:childId/skills/:skillId">
+        {() => (
+          <ProtectedParentRoute>
+            <SkillEvidencePage />
           </ProtectedParentRoute>
         )}
       </Route>

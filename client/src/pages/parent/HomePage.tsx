@@ -9,7 +9,7 @@ import AddChildDialog from "@/components/AddChildDialog";
 import { EditChildDialog } from "@/components/EditChildDialog";
 import CreateLessonDialog from "@/components/CreateLessonDialog";
 import ProgressOverviewWidget from "@/components/ProgressOverviewWidget";
-import SkillMasteryWidget from "@/components/SkillMasteryWidget";
+import SkillEvidenceCard from "@/components/SkillEvidenceCard";
 import { BuddyApprovalSection } from "@/components/BuddyApprovalSection";
 import JourneyPreviewCard from "@/components/JourneyPreviewCard";
 import AdaptationCard from "@/components/AdaptationCard";
@@ -103,6 +103,18 @@ export default function HomePage() {
         </div>
       )}
 
+      {children.length > 0 && (
+        <div className="mb-8" data-testid="skill-evidence-section">
+          <h2 className="text-2xl font-semibold mb-2">Skill Mastery</h2>
+          <p className="text-muted-foreground mb-4">Open a skill to see what was done and why it has that level.</p>
+          <div className="grid md:grid-cols-2 gap-6">
+            {children.map((child) => (
+              <SkillEvidenceCard key={child.id} childId={child.id} childName={child.name} />
+            ))}
+          </div>
+        </div>
+      )}
+
       <BuddyApprovalSection />
 
       {children.length > 0 && (
@@ -129,21 +141,6 @@ export default function HomePage() {
                 childId={child.id}
                 childName={child.name}
                 grade={child.grade}
-              />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {children.length > 0 && (
-        <div className="mb-8">
-          <h2 className="text-2xl font-semibold mb-4">Skill Mastery</h2>
-          <div className="grid md:grid-cols-2 gap-6">
-            {children.map((child) => (
-              <SkillMasteryWidget
-                key={child.id}
-                childId={child.id}
-                childName={child.name}
               />
             ))}
           </div>
