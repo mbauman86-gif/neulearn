@@ -43,13 +43,13 @@ async function expectKindScreen(page: Page) {
   }
 }
 
-/** Every control is at least 64px, apart from the small speaker under a sign. */
+/** Every control is at least 64px, apart from the grown up's lock link. */
 async function expectBigTargets(page: Page) {
   const small = await page.locator("button:visible").evaluateAll((buttons) =>
     buttons.flatMap((b) => {
       const { width, height } = b.getBoundingClientRect();
       const id = b.getAttribute("data-testid") ?? b.textContent ?? "";
-      const least = /^v2-queue-card-.*-speaker$|^button-switch-to-parent$/.test(id) ? 48 : 64;
+      const least = /^button-switch-to-parent$/.test(id) ? 48 : 64;
       return width < least - 0.5 || height < least - 0.5 ? [`${id} ${Math.round(width)}x${Math.round(height)}`] : [];
     }),
   );
@@ -62,7 +62,7 @@ async function expectTidyIsland(page: Page) {
     const box = scene.getBoundingClientRect();
     const out: string[] = [];
     if (scene.scrollWidth > scene.clientWidth + 1) out.push("scrolls sideways");
-    const pieces = Array.from(scene.querySelectorAll<HTMLElement>('[data-testid^="v2-queue-card-"], [data-testid^="v2-area-more-"]')).filter(
+    const pieces = Array.from(scene.querySelectorAll<HTMLElement>('[data-testid^="v2-queue-card-"], [data-testid^="v2-area-more-"], [data-testid^="v2-place-all-"]')).filter(
       (el) => !el.dataset.testid!.endsWith("-speaker"),
     );
     const rects = pieces.map((el) => ({ id: el.dataset.testid!, r: el.getBoundingClientRect() }));

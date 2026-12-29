@@ -241,7 +241,7 @@ export const QUIET_HILL_VERSES: readonly QuietHillVerse[] = [
     "prayerPrompt": "Dear God, thank You for going with me everywhere. Amen.",
     "activity": {
       "prompt": "Tap each one to remember God is there.",
-      "picture": "map",
+      "picture": "friends",
       "taps": [
         "God is at home.",
         "God is outside.",

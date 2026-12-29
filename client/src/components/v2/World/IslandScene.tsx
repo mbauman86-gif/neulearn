@@ -2,7 +2,8 @@
  * IslandScene: the drawn island with real buttons on top.
  *
  *  - Every waiting queue item is a round picture sign standing in its place. A tap opens
- *    it. The little speaker under it says its name first.
+ *    it. The speaker under it says its name first. A place with more than three shows two
+ *    and a "more" sign that opens them all in a roomy panel.
  *  - A place with nothing waiting shows a glowing gate that opens something new there.
  *  - Tapping anywhere else in a place opens its first waiting item, or its gate.
  *  - Ari stands beside the first item in queue order.
@@ -10,7 +11,8 @@
  * Presentational. TodayPage owns the data.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Volume2 } from "lucide-react";
+import { Volume2, X } from "lucide-react";
+import { KidButton } from "../primitives/KidButton";
 import { KP } from "@/lib/kpColors";
 import { TREASURES } from "@shared/treasures";
 import type { PlaceSubject } from "@shared/places";
@@ -62,6 +64,7 @@ export interface IslandSceneProps {
   readonly onHearItem: (item: IslandItem) => void;
   readonly onOpenGate: (subject: PlaceSubject) => void;
   readonly onQuietHill: () => void;
+  readonly onSeeAll?: () => void;
 }
 
 const RINGS: Record<QueueSection, string> = {
@@ -115,16 +118,21 @@ function Paw() {
   );
 }
 
+const SPEAKER = 64;
+const OVERLAP = 12;
+
 function Sign({
-  item, x, y, size, busy, opening, glow, onOpen, onHear,
+  item, x, y, size, busy, opening, glow, onOpen, onHear, flow = false,
 }: {
   item: IslandItem; x: number; y: number; size: number; busy: boolean; opening: boolean; glow: boolean;
-  onOpen: () => void; onHear: () => void;
+  onOpen: () => void; onHear: () => void; flow?: boolean;
 }) {
-  const speaker = 48;
   return (
-    <div className="absolute" style={{ left: x - size / 2, top: y - size / 2, width: size, height: size + speaker - 12 }}>
-      <span className="absolute left-1/2 -translate-x-1/2 w-3 rounded-full bg-kp-bark" style={{ top: size - 8, height: speaker }} aria-hidden />
+    <div
+      className={flow ? "relative shrink-0" : "absolute"}
+      style={{ ...(flow ? {} : { left: x - size / 2, top: y - size / 2 }), width: size, height: size + SPEAKER - OVERLAP }}
+    >
+      <span className="absolute left-1/2 -translate-x-1/2 w-3 rounded-full bg-kp-bark" style={{ top: size - 8, height: SPEAKER }} aria-hidden />
       {(opening || glow) && (
         <span className="absolute -inset-3 rounded-full bg-kp-sun-light animate-kp-glow" style={{ height: size + 24 }} aria-hidden />
       )}
@@ -151,13 +159,33 @@ function Sign({
         type="button"
         onClick={onHear}
         aria-label={`Hear: ${item.title}`}
-        className="absolute left-1/2 -ml-6 w-12 h-12 rounded-full bg-kp-ocean-deep text-white border-b-4 border-kp-ink/40 flex items-center justify-center shadow transition-transform active:translate-y-0.5"
-        style={{ top: size - 12 }}
+        className="absolute left-1/2 -translate-x-1/2 rounded-full bg-kp-ocean-deep text-white border-b-4 border-kp-ink/40 flex items-center justify-center shadow active:translate-y-0.5"
+        style={{ top: size - OVERLAP, width: SPEAKER, height: SPEAKER }}
         data-testid={`v2-queue-card-${item.section}-speaker`}
       >
-        <Volume2 size={24} strokeWidth={2.6} aria-hidden />
+        <Volume2 size={30} strokeWidth={2.6} aria-hidden />
       </button>
     </div>
+  );
+}
+
+/** A busy place keeps its extra signs behind this one, so the row stays roomy. */
+function MoreSigns({ place, x, y, size, busy, onOpen }: { place: IslandPlace; x: number; y: number; size: number; busy: boolean; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      disabled={busy}
+      aria-label={`See everything in ${place.name}`}
+      className="absolute rounded-full bg-kp-sun border-b-[6px] border-kp-sun-deep shadow-lg grid grid-cols-2 gap-1 p-3 text-kp-ink active:translate-y-1"
+      style={{ left: x - size / 2, top: y - size / 2, width: size, height: size }}
+      data-testid={`v2-place-all-${place.subject.toLowerCase()}`}
+    >
+      {[0, 1, 2, 3].map((i) => {
+        const item = place.items[(MAX_IN_ROW - 1 + i) % place.items.length];
+        return <span key={i} className="rounded-full bg-kp-cream p-0.5 overflow-hidden" aria-hidden><Picture name={skillPicture(item.skillName, item.subject)} /></span>;
+      })}
+    </button>
   );
 }
 
@@ -186,16 +214,23 @@ function Gate({
   );
 }
 
+/** At most three signs stand in a place. A busier place shows two and a "more" sign. */
+const MAX_IN_ROW = 3;
+const inRow = (count: number) => (count > MAX_IN_ROW ? MAX_IN_ROW - 1 : count);
+
 /** Slots across a place for its signs, with one for Ari when he is here. */
 function slotsFor(count: number, ariHere: boolean, width: number) {
-  const slots = count + (ariHere ? 1 : 0);
-  const gap = Math.min(116, (width - 8) / slots);
-  const start = width / 2 - ((slots - 1) * gap) / 2;
-  const centers = Array.from({ length: slots }, (_, i) => start + i * gap);
+  const row = Math.min(count, MAX_IN_ROW);
+  const ariRoom = ariHere ? (row >= MAX_IN_ROW ? 76 : 96) : 0;
+  const room = width - 8 - ariRoom;
+  const gap = Math.min(116, room / Math.max(1, row));
+  const total = ariRoom + gap * row;
+  const start = width / 2 - total / 2;
+  const signs = Array.from({ length: row }, (_, i) => start + ariRoom + gap * (i + 0.5));
   return {
-    ari: ariHere ? centers[0] : null,
-    signs: ariHere ? centers.slice(1) : centers,
-    size: Math.max(64, Math.min(96, gap - 8)),
+    ari: ariHere ? start + ariRoom / 2 : null,
+    signs,
+    size: Math.max(68, Math.min(92, gap - 10)),
   };
 }
 
@@ -268,7 +303,9 @@ export function IslandScene(props: IslandSceneProps) {
   const ariBox = boxes.find((b) => b.place.items.some((i) => i.id === ariItemId));
   const ariOnHill = !ariBox && !!quietHill?.item && quietHill.item.id === ariItemId;
   const ariSize = 104;
-  const signY = SIGN_Y * layout.placeScale;
+  const signY = SIGN_Y * layout.placeScale - 14;
+  const [allOpen, setAllOpen] = useState<PlaceSubject | null>(null);
+  const allPlace = places.find((p) => p.subject === allOpen);
   const ariFoot = ariBox
     ? { x: ariBox.x + slotsFor(ariBox.place.items.length, true, ariBox.width).ari!, y: ariBox.y + signY + 70 }
     : ariOnHill
@@ -279,7 +316,7 @@ export function IslandScene(props: IslandSceneProps) {
   const standingIn = (box: (typeof boxes)[number]) => {
     const ariHere = ariBox === box;
     const { ari, signs } = slotsFor(box.place.items.length, ariHere, box.width);
-    const spots = box.place.items.length ? signs.map((x) => ({ x, radius: 30 })) : [{ x: box.width / 2, radius: 50 }];
+    const spots = box.place.items.length ? signs.map((x) => ({ x, radius: 36 })) : [{ x: box.width / 2, radius: 50 }];
     if (ari !== null) spots.push({ x: ari, radius: 44 });
     return spots.map(({ x, radius }) => ({ x: x / layout.placeScale, radius }));
   };
@@ -376,8 +413,11 @@ export function IslandScene(props: IslandSceneProps) {
                     {place.name}
                   </span>
                 </button>
+                {place.items.length > MAX_IN_ROW && (
+                  <MoreSigns place={place} x={signs[MAX_IN_ROW - 1]} y={signY} size={signSize} busy={busy} onOpen={() => { setAllOpen(place.subject); props.onSeeAll?.(); }} />
+                )}
                 {place.items.length > 0 ? (
-                  place.items.map((item, i) => (
+                  place.items.slice(0, inRow(place.items.length)).map((item, i) => (
                     <Sign
                       key={item.id}
                       item={item}
@@ -429,6 +469,44 @@ export function IslandScene(props: IslandSceneProps) {
           )}
         </div>
       </div>
+      {allPlace && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-kp-ink/45 p-3 animate-kp-fade"
+          role="dialog"
+          aria-modal="true"
+          aria-label={allPlace.name}
+          data-testid="v2-place-all-panel"
+        >
+          <div className="relative w-full max-w-2xl max-h-[94dvh] overflow-y-auto rounded-[44px] border-b-[10px] border-kp-sand-deep bg-kp-sand px-4 pb-7 pt-5 shadow-2xl">
+            <div className="mb-4 flex items-center justify-between gap-3 pl-3">
+              <h2 className="font-kp font-extrabold text-[28px] text-kp-ink">{allPlace.name}</h2>
+              <KidButton label="Close" onClick={() => setAllOpen(null)} data-testid="v2-place-all-close">
+                <X size={32} strokeWidth={3} aria-hidden />
+              </KidButton>
+            </div>
+            <div className="flex flex-wrap justify-center gap-x-8 gap-y-6">
+              {allPlace.items.map((item) => (
+                <Sign
+                  key={item.id}
+                  flow
+                  item={item}
+                  x={0}
+                  y={0}
+                  size={96}
+                  busy={busy}
+                  opening={opening === item.id}
+                  glow={false}
+                  onOpen={() => {
+                    setAllOpen(null);
+                    onOpenItem(item.id);
+                  }}
+                  onHear={() => onHearItem(item)}
+                />
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

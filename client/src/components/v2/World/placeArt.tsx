@@ -163,6 +163,8 @@ function flowerSpots(standing: ReadonlyArray<Standing>): Array<[number, number]>
     ...BED_X.map((x): [number, number] => [x, 250]),
     ...free.map((x): [number, number] => [x + 6, 224]),
     ...free.map((x): [number, number] => [x - 4, 199]),
+    // A busy place still has room for every flower along its sides.
+    [40, 232], [362, 232], [34, 206], [368, 206], [44, 180], [358, 180], [60, 156], [342, 156],
   ];
   return spots.slice(0, MAX_FLOWERS);
 }

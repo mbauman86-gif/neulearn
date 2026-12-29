@@ -376,6 +376,7 @@ export default function TodayPage() {
         onHearItem: (item) => void say([signLine(item.title, item.section === "stretch")], undefined, "replay"),
         onOpenGate: openGate,
         onQuietHill: () => setOverlay("quiet-hill"),
+        onSeeAll: () => void say([HOME_HOW_TO]),
       }}
       line={line || todayGreeting(new Date().getHours(), child.name)}
       isTalking={isTalking}
