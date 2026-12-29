@@ -2,7 +2,7 @@
  * CountingObjects: a small sum as things to touch. Tap an object and it pops and counts
  * up; tapping between them counts the next one. Never blocks the answer tiles.
  */
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import type { Countables } from "@shared/countables";
 import { useNarration } from "@/lib/useNarration";
 import { playSound } from "@/lib/playSounds";
@@ -36,7 +36,7 @@ export function CountingObjects({ countables }: { countables: Countables }) {
       type="button"
       onClick={(e) => count(e.target)}
       aria-label={`Count the ${countables.object}s. ${counted.length} counted.`}
-      className="flex min-h-[96px] max-w-full flex-wrap items-center justify-center gap-3 sm:gap-5 rounded-[32px] border-b-[6px] border-kp-leaf-mid bg-kp-leaf-light px-4 sm:px-6 py-3 shadow-md"
+      className={`flex min-h-[96px] max-w-full ${total > 6 ? "max-sm:flex-col" : ""} flex-wrap items-center justify-center gap-3 sm:gap-5 rounded-[32px] border-b-[6px] border-kp-leaf-mid bg-kp-leaf-light px-4 sm:px-6 py-3 shadow-md`}
       data-testid="v2-counting-objects"
       data-counted={counted.length}
     >
@@ -45,7 +45,7 @@ export function CountingObjects({ countables }: { countables: Countables }) {
         start += amount;
         if (amount === 0) return null;
         return (
-          <span key={g} className="flex items-center gap-3 sm:gap-5">
+          <Fragment key={g}>
             {g > 0 && <span className="font-kp-learn text-[40px] sm:text-[52px] font-bold leading-none text-kp-ink" aria-hidden>+</span>}
             <span
               className="grid justify-items-center gap-1.5"
@@ -68,7 +68,7 @@ export function CountingObjects({ countables }: { countables: Countables }) {
                 );
               })}
             </span>
-          </span>
+          </Fragment>
         );
       })}
     </button>

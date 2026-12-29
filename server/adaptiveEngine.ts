@@ -867,6 +867,8 @@ Remember: A young child is learning this for the first time. Explain it like you
         lastError = error instanceof Error ? error : new Error(String(error));
         console.error(`[AdaptiveEngine] Attempt ${attempt + 1}/${maxRetries + 1} failed:`, lastError.message);
         
+        // A refused key will be refused again, so go straight to the built-in lesson.
+        if ((error as { status?: number } | null)?.status === 401) break;
         if (attempt < maxRetries) {
           console.log(`[AdaptiveEngine] Retrying...`);
         }

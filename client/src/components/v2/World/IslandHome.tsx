@@ -5,7 +5,7 @@
  * Presentational. TodayPage (and the preview page) own data and handlers.
  */
 import type { ReactNode } from "react";
-import { Bell, BellOff, Hand, Moon } from "lucide-react";
+import { Hand, Moon, Music } from "lucide-react";
 import type { PlayEffects } from "@shared/play";
 import type { NewTreasure } from "@shared/treasures";
 import { AriCub } from "../primitives/AriCub";
@@ -83,7 +83,10 @@ export function IslandHome(props: IslandHomeProps) {
             onClick={props.onToggleEffects}
             data-testid="v2-effects-toggle"
           >
-            {effectsMuted ? <BellOff size={32} strokeWidth={2.6} aria-hidden /> : <Bell size={32} strokeWidth={2.6} aria-hidden />}
+            <span className="relative flex" aria-hidden>
+              <Music size={32} strokeWidth={2.6} className={effectsMuted ? "opacity-50" : ""} />
+              {effectsMuted && <span className="absolute left-1/2 top-1/2 h-[3px] w-10 -translate-x-1/2 -translate-y-1/2 -rotate-45 rounded-full bg-kp-ink" />}
+            </span>
           </KidButton>
         </div>
       </header>
