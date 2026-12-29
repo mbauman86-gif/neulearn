@@ -125,8 +125,8 @@ Your devotional should feel like a gentle conversation with a child, not a lectu
   const userPrompt = `Create a daily devotional for ${child.name}, a ${gradeLabel}.
 
 Generate a JSON object with these fields:
-- scriptureReference: A single Bible verse reference (e.g., "Psalm 23:1" or "John 3:16")
-- scriptureText: The full verse text (use a child-friendly translation like NIrV or ICB style)
+- scriptureReference: Choose one verse from the public-domain verse list below.
+- scriptureText: Copy that verse word for word from the list. Scripture must use only public-domain translation wording, the Berean Standard Bible (BSB) as given in the list, or the King James Version (KJV). Never use NIrV, ICB, NIV, ESV, NLT or any paraphrase.
 - title: A short, engaging title for today's devotional (5-8 words max)
 - explanation: ${grade === "K" ? "2-3" : "3-4"} sentences explaining what the verse means in simple, relatable terms. Use examples from a child's daily life.
 - reflection: A thought-provoking but simple question or statement for the child to think about. Start with "Think about..." or ask a gentle question.
@@ -134,6 +134,9 @@ Generate a JSON object with these fields:
 - deeperContext: ${faithMode === "FULL_DISCIPLESHIP" ? "2-3 sentences providing deeper theological context or connection to the gospel for children ready for more." : "1-2 sentences with an optional activity or way to remember this verse today."}
 
 Make the content fresh and specific - avoid generic platitudes. Choose a verse that would resonate with young children's experiences.
+
+Public-domain verse list (Berean Standard Bible):
+${verseListForPrompt()}
 
 Respond with valid JSON only.`;
 
@@ -159,6 +162,70 @@ Respond with valid JSON only.`;
     console.error("Failed to parse devotional response:", content);
     throw new Error("Invalid devotional format from AI");
   }
+}
+
+function verseListForPrompt(): string {
+  return QUIET_HILL_VERSES.map((v) => `- ${v.scriptureReference}: "${v.scriptureText}"`).join("\n");
+}
+
+const normalizeVerse = (text: string) =>
+  text.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+
+const normalizeRef = (ref: string) => (ref ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+
+/** The Quiet Hill verse with this reference, if the reference is in the public-domain set. */
+export function publicDomainVerseFor(reference: string) {
+  const ref = normalizeRef(reference);
+  return QUIET_HILL_VERSES.find((v) => v.scriptureReference.toLowerCase() === ref);
+}
+
+/**
+ * Keep only public-domain scripture in an AI-written devotional. A verse whose reference
+ * is in the Quiet Hill set is stored with that set's exact BSB wording. Otherwise the
+ * devotional is kept only if its wording matches a verse in the set exactly; if not, the
+ * built-in public-domain verse for the day is used, so unverified translation wording
+ * never reaches a child.
+ */
+export function withPublicDomainScripture(
+  content: DevotionalContent,
+  child: Child & { settings: ChildSettings | null },
+  dateKey: string,
+): DevotionalContent {
+  const byRef = publicDomainVerseFor(content.scriptureReference);
+  if (byRef) return { ...content, scriptureReference: byRef.scriptureReference, scriptureText: byRef.scriptureText };
+  const text = normalizeVerse(content.scriptureText ?? "");
+  if (QUIET_HILL_VERSES.some((v) => normalizeVerse(v.scriptureText) === text)) return content;
+  const day = quietHillVerseFor(dateKey);
+  const faithMode = child.settings?.faithMode || "FAITH_FORWARD";
+  return {
+    ...getFallbackDevotional(child),
+    scriptureReference: day.scriptureReference,
+    scriptureText: day.scriptureText,
+    title: day.title,
+    explanation: day.explanation,
+    reflection: day.reflection,
+    prayerPrompt: faithMode === "VALUES_ONLY" ? "" : day.prayerPrompt,
+  };
+}
+
+/**
+ * A stored devotional as it may be shown. Built-in fallbacks are left alone. A verse whose
+ * reference is in the public-domain set is shown with that set's exact BSB wording, which
+ * also fixes rows written before the AI prompt was limited to public-domain wording.
+ */
+export function publicDomainStoredScripture<T extends { scriptureReference: string; scriptureText: string; date: string }>(row: T): T {
+  if (BUILT_IN_FALLBACK_TEXT.has(row.scriptureText)) return row;
+  const byRef = publicDomainVerseFor(row.scriptureReference);
+  if (byRef) {
+    return byRef.scriptureText === row.scriptureText
+      ? row
+      : { ...row, scriptureReference: byRef.scriptureReference, scriptureText: byRef.scriptureText };
+  }
+  const text = normalizeVerse(row.scriptureText);
+  if (QUIET_HILL_VERSES.some((v) => normalizeVerse(v.scriptureText) === text)) return row;
+  // Unverified wording: show the public-domain verse for that day instead.
+  const day = quietHillVerseFor(row.date);
+  return { ...row, scriptureReference: day.scriptureReference, scriptureText: day.scriptureText };
 }
 
 function getWeekStartDate(date: Date): string {
@@ -187,12 +254,12 @@ export async function ensureDevotionalForToday(
 
   const existing = await storage.getDevotionalByChildAndDate(childId, dateKey);
   if (existing) {
-    return existing;
+    return publicDomainStoredScripture(existing);
   }
 
   let content: DevotionalContent;
   try {
-    content = await generateDevotional(child);
+    content = withPublicDomainScripture(await generateDevotional(child), child, dateKey);
   } catch (error) {
     // No 401/500 dead-end: when OpenAI is unavailable or the key is bad, serve a
     // built-in scripture devotional and still persist it like a normal day. P0-2.
@@ -221,6 +288,12 @@ export async function ensureDevotionalForToday(
 
 // Wording of the earlier built-in fallbacks, which did not come from a public-domain
 // translation. Quiet Hill swaps those rows for a verse from its own set.
+const BUILT_IN_FALLBACK_TEXT = new Set([
+  "Never let loving devotion or faithfulness leave you.",
+  "I praise You, for I am fearfully and wonderfully made.",
+  "The LORD your God is among you; He is mighty to save. He will rejoice over you with gladness.",
+]);
+
 const OLD_FALLBACK_TEXT = new Set([
   "I praise you because I am fearfully and wonderfully made.",
   "The Lord your God is with you; he will take great delight in you.",
@@ -243,8 +316,8 @@ export async function quietHillForToday(childId: string): Promise<QuietHillDay |
       key: written.id,
       source: "devotional",
       translation: null,
-      scriptureReference: written.scriptureReference,
-      scriptureText: written.scriptureText,
+      scriptureReference: publicDomainStoredScripture(written).scriptureReference,
+      scriptureText: publicDomainStoredScripture(written).scriptureText,
       title: written.title,
       explanation: written.explanation,
       reflection: written.reflection,
