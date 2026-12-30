@@ -111,7 +111,11 @@ async function playLesson(page: Page) {
     await expect(page.getByTestId("v2-lesson-player-cub")).toHaveAttribute("data-step", step);
     for (const q of assessment.questions as any[]) {
       if (q.activity) {
-        await expect(page.getByTestId("v2-hands-on")).toContainText(q.prompt);
+        if (q.activity.kind === "match") {
+          await expect(page.getByTestId("hands-prompt")).toHaveText("Listen and find it");
+        } else {
+          await expect(page.getByTestId("v2-hands-on")).toContainText(q.prompt);
+        }
         await solveHandsOn(page, q);
         continue;
       }

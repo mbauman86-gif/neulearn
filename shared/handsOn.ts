@@ -1,3 +1,6 @@
+import { COUNTABLE_OBJECTS } from "./countables";
+import { nounForCount as pluralWord, withArticle } from "./grammar";
+
 /**
  * Hands-on lesson questions: drag apples into a basket, sort pictures into groups, and
  * drag the picture that matches a spoken word. Stored inside a lesson's assessment as a
@@ -78,8 +81,6 @@ export function handsOnAnswerMatches(a: HandsOnActivity, childAnswer: string): b
   return a.items.every((it) => placed.get(it.id) === it.group) && placed.size === a.items.length;
 }
 
-const pluralWord = (word: string, n: number) => (n === 1 ? word : word.endsWith("s") ? word : `${word}s`);
-
 /** A parent's plain description of a hands-on answer code. */
 export function describeHandsOnAnswer(a: HandsOnActivity, code: string): string {
   const given = String(code ?? "").trim();
@@ -102,9 +103,10 @@ export function describeHandsOnAnswer(a: HandsOnActivity, code: string): string 
     .join(", ");
 }
 
-const OBJECTS = ["apple", "star", "duck", "flower", "ball", "fish"];
+export const HANDS_ON_BASKET_OBJECTS: readonly string[] = COUNTABLE_OBJECTS;
+const OBJECTS = HANDS_ON_BASKET_OBJECTS;
 
-function basket(id: string, target: number, object: string, parts?: number[]): HandsOnQuestionLike & { type: "choice"; hint: string; activity: HandsOnActivity } {
+export function basketQuestion(id: string, target: number, object: string, parts?: number[]): HandsOnQuestionLike & { type: "choice"; hint: string; activity: HandsOnActivity } {
   const prompt = parts
     ? `Put ${parts[0]} ${pluralWord(object, parts[0])} in the basket, then ${parts[1]} more.`
     : `Put ${target} ${pluralWord(object, target)} in the basket.`;
@@ -237,7 +239,7 @@ function match(id: string, word: string, pictures: string[]): Q {
     prompt: `Listen: ${word}. Drag the ${word} picture into the listening basket.`,
     type: "choice",
     correctAnswer: answerId,
-    hint: `Listen again: ${word}. Which picture is a ${word}?`,
+    hint: `Listen again: ${word}. Which picture is ${withArticle(word)}?`,
     activity: { kind: "match", word, items, answerId },
   };
 }
@@ -264,8 +266,8 @@ export function handsOnQuestionsFor(subject: string, setIndex: number, count: nu
     const a = 1 + (n % 3);
     const b = 1 + ((n + 1) % 3);
     pool = [
-      basket("hands-basket-count", t1, OBJECTS[n % OBJECTS.length]),
-      basket("hands-basket-add", a + b, OBJECTS[(n + 2) % OBJECTS.length], [a, b]),
+      basketQuestion("hands-basket-count", t1, OBJECTS[n % OBJECTS.length]),
+      basketQuestion("hands-basket-add", a + b, OBJECTS[(n + 2) % OBJECTS.length], [a, b]),
       SORTS[n % SORTS.length],
     ];
   } else if (subject === "READING") {
@@ -274,4 +276,40 @@ export function handsOnQuestionsFor(subject: string, setIndex: number, count: nu
     pool = [SORTS[(n + 1) % SORTS.length], SORTS[(n + 2) % SORTS.length]];
   }
   return pool.slice(0, Math.max(0, count)).map((q, i) => ({ ...withAnswer(q), questionId: `${q.questionId}-${i + 1}` }));
+}
+
+export const MATCH_DISPLAY_PROMPT = "Listen and find it";
+
+/** The spoken prompt for a hands-on activity, including lessons saved before the grammar fix. */
+export function handsOnSpokenPrompt(a: HandsOnActivity, fallback: string): string {
+  if (a.kind === "basket") return basketQuestion("", a.target, a.object, a.parts).prompt;
+  if (a.kind === "match") return `Listen: ${a.word}. Drag the ${a.word} picture into the listening basket.`;
+  return fallback;
+}
+
+export function handsOnDisplayPrompt(a: HandsOnActivity, fallback: string): string {
+  return a.kind === "match" ? MATCH_DISPLAY_PROMPT : handsOnSpokenPrompt(a, fallback);
+}
+
+export function handsOnHint(a: HandsOnActivity, fallback?: string): string | undefined {
+  if (a.kind === "match") return `Listen again: ${a.word}. Which picture is ${withArticle(a.word)}?`;
+  return fallback;
+}
+
+/** Repair saved hands-on wording when a lesson is read, without changing answers or progress. */
+export function withHandsOnWording<T extends { prompt: string; hint?: string; activity?: HandsOnActivity }>(q: T): T {
+  const a = q.activity;
+  if (!a) return q;
+  const prompt = handsOnSpokenPrompt(a, q.prompt);
+  const hint = handsOnHint(a, q.hint);
+  return { ...q, prompt, ...(q.hint !== undefined && hint !== undefined ? { hint } : {}) };
+}
+
+/** Every distinct item name used by the built-in hands-on activities. */
+export function handsOnItemNames(): string[] {
+  const names = new Set<string>(HANDS_ON_BASKET_OBJECTS);
+  for (const q of [...SORTS, ...SOUND_SORTS, ...MATCHES]) {
+    if (q.activity.kind !== "basket") for (const it of q.activity.items) names.add(it.label);
+  }
+  return Array.from(names);
 }

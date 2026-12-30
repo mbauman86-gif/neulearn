@@ -6,7 +6,7 @@ import {
   type ChildSkillProgress, type LessonAttempt, type LessonInstance, type Skill,
 } from "@shared/schema";
 import { correctedProgressFor, isParentAnswer } from "./honest";
-import { describeHandsOnAnswer, type HandsOnActivity } from "@shared/handsOn";
+import { describeHandsOnAnswer, withHandsOnWording, type HandsOnActivity } from "@shared/handsOn";
 import { KID_SKILL_NAMES } from "@shared/kidSkillNames";
 import type {
   AnswerRound, LessonEvidence, QuestionEvidence, RuleCheck, SkillEvidence, SkillList, SkillRule, SkillSummary, SkillVerdict,
@@ -73,7 +73,7 @@ function roundsOf(attempts: LessonAttempt[], show: (code: string) => string = (c
 
 export function lessonEvidence(lesson: LessonInstance, attempts: LessonAttempt[]): LessonEvidence {
   const ordered = [...attempts].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || a.attemptNumber - b.attemptNumber);
-  const prompts = new Map((lesson.assessment?.questions ?? []).map((q) => [q.questionId, q.prompt]));
+  const prompts = new Map((lesson.assessment?.questions ?? []).map((q) => [q.questionId, withHandsOnWording(q).prompt]));
   const activities = new Map(
     (lesson.assessment?.questions ?? [])
       .filter((q) => !!(q as { activity?: HandsOnActivity }).activity)

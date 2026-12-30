@@ -15,7 +15,7 @@
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { Check, Volume2 } from "lucide-react";
 import type { HandsOnActivity, HandsOnItem } from "@shared/handsOn";
-import { handsOnAnswerMatches, handsOnCorrectAnswer } from "@shared/handsOn";
+import { handsOnAnswerMatches, handsOnCorrectAnswer, handsOnDisplayPrompt, handsOnHint, handsOnSpokenPrompt } from "@shared/handsOn";
 import { useNarration } from "@/lib/useNarration";
 import { playSound } from "@/lib/playSounds";
 import { GOOD_TRY, LETS_DO_IT_TOGETHER, RIGHT_AFTER_RETRY, RIGHT_ANSWER, DID_IT_TOGETHER } from "@/lib/childCopy";
@@ -72,6 +72,8 @@ const oneOf = (lines: ReadonlyArray<string>) => lines[Math.floor(Math.random() *
 
 export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, paused = false }: HandsOnQuestionProps) {
   const activity = question.activity;
+  const spokenPrompt = handsOnSpokenPrompt(activity, question.prompt);
+  const displayPrompt = handsOnDisplayPrompt(activity, question.prompt);
   const { speak, speakSequence, stop } = useNarration();
   const spokenFor = useRef<string | null>(null);
 
@@ -102,7 +104,7 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
     if (paused || spokenFor.current === question.questionId) return;
     const t = window.setTimeout(() => {
       spokenFor.current = question.questionId;
-      void speakSequence([...(lead ? [lead] : []), question.prompt, ...(together ? [LETS_DO_IT_TOGETHER] : [])]);
+      void speakSequence([...(lead ? [lead] : []), spokenPrompt, ...(together ? [LETS_DO_IT_TOGETHER] : [])]);
     }, 250);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -178,7 +180,7 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
       return;
     }
     playSound.tryAgain();
-    const lines = [oneOf(GOOD_TRY), question.hint ?? ""];
+    const lines = [oneOf(GOOD_TRY), handsOnHint(activity, question.hint) ?? ""];
     if (misses + 1 >= MISSES_BEFORE_TOGETHER) lines.push(LETS_DO_IT_TOGETHER);
     void speakSequence(lines);
     onSubmit(code, false);
@@ -347,7 +349,7 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
             {activity.kind === "match" && <Volume2 className="absolute bottom-2 text-kp-ink" size={36} strokeWidth={2.6} aria-hidden />}
           </div>
         </div>
-        <KidButton label={"Hear: " + label} tone="speaker" onClick={() => (group ? speak(group.label) : speak(activity.kind === "match" ? question.prompt : "Ari's basket"))}>
+        <KidButton label={"Hear: " + label} tone="speaker" onClick={() => (group ? speak(group.label) : speak(activity.kind === "match" ? spokenPrompt : "Ari's basket"))}>
           <Volume2 size={28} strokeWidth={2.6} aria-hidden />
         </KidButton>
       </div>
@@ -361,10 +363,10 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
   return (
     <div className="flex w-full flex-col items-center gap-3 sm:gap-4" data-testid="v2-hands-on" data-kind={activity.kind} data-misses={misses}>
       <div className="flex max-w-3xl items-center gap-4 rounded-[36px] bg-kp-cream py-3 pl-3 pr-6 shadow-md">
-        <KidButton label="Hear the question again" tone="speaker" onClick={() => speak(question.prompt, "replay")} data-testid="v2-assessment-prompt-replay">
+        <KidButton label="Hear the question again" tone="speaker" onClick={() => speak(spokenPrompt, "replay")} data-testid="v2-assessment-prompt-replay">
           <Volume2 size={32} strokeWidth={2.6} aria-hidden />
         </KidButton>
-        <p className="font-kp-learn text-[22px] sm:text-[32px] font-bold leading-tight text-kp-ink">{question.prompt}</p>
+        <p className="font-kp-learn text-[22px] sm:text-[32px] font-bold leading-tight text-kp-ink" data-testid="hands-prompt">{displayPrompt}</p>
       </div>
 
       <div

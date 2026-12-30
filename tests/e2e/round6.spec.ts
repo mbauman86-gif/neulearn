@@ -158,3 +158,70 @@ test("a surprise visitor comes by after real work, with no timer, and can be wav
   await page.getByTestId("island-visitor-close").click();
   await expect(visitor).toHaveCount(0);
 });
+
+
+test("saved fish and matching lessons show correct grammar and keep the matching answer spoken", async ({ page }) => {
+  const { child } = await seedFamily(db, { subjects: ["MATH", "READING"] });
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.__spoken = [];
+    if (window.speechSynthesis) {
+      window.speechSynthesis.speak = (u: SpeechSynthesisUtterance) => {
+        w.__spoken.push(u.text);
+        setTimeout(() => u.onend?.(new Event("end") as SpeechSynthesisEvent), 10);
+      };
+      window.speechSynthesis.cancel = () => {};
+    }
+  });
+  const spoken = (): Promise<string[]> => page.evaluate(() => (window as any).__spoken ?? []);
+  const generatedFish = handsOnQuestionsFor("MATH", 5, 1)[0];
+  const fish = { ...generatedFish, prompt: "Put 5 fish in the basket.", correctAnswer: "5", activity: { kind: "basket" as const, object: "fish", target: 5, available: 8 } };
+  expect(fish.activity).toMatchObject({ kind: "basket", object: "fish", target: 5 });
+  const oldFish = { ...fish, prompt: "Put 5 fishs in the basket." };
+  const addition = handsOnQuestionsFor("MATH", 3, 2)[1];
+  expect(addition.activity).toMatchObject({ kind: "basket", object: "fish" });
+  const one = { ...fish, questionId: "hands-one-fish", activity: { ...fish.activity, target: 1 }, correctAnswer: "1", prompt: "Put 1 fish in the basket." };
+
+  const mathId = await lessonWith(child.id, "MATH", "Count to 10", [oldFish, one, { ...addition, prompt: "Put 1 fishs in the basket, then 2 more." }]);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await loginChild(page, child);
+  await openTry(page, mathId);
+  await expect(page.getByTestId("hands-prompt")).toHaveText("Put 5 fish in the basket.");
+  await expect.poll(spoken).toContain("Put 5 fish in the basket.");
+  await expect(page.getByTestId("v2-hands-on")).not.toContainText("fishs");
+  await page.waitForTimeout(500);
+  await shot(page, "08-fixed-basket");
+  await page.getByTestId("v2-assessment-prompt-replay").click();
+  await expect.poll(async () => (await spoken()).filter((t) => t === "Put 5 fish in the basket.").length).toBeGreaterThanOrEqual(2);
+  await solveHandsOn(page, fish);
+  await expect(page.getByTestId("hands-prompt")).toHaveText("Put 1 fish in the basket.");
+  await solveHandsOn(page, one);
+  await expect(page.getByTestId("hands-prompt")).toHaveText(addition.prompt);
+
+  const match = handsOnQuestionsFor("READING", 0, 1)[0];
+  const apple = handsOnQuestionsFor("READING", 3, 1)[0];
+  const readingId = await lessonWith(child.id, "READING", "Beginning Sounds", [match, { ...apple, hint: "Listen again: apple. Which picture is a apple?" }]);
+  await openTry(page, readingId);
+  const hands = page.getByTestId("v2-hands-on");
+  await expect(page.getByTestId("hands-prompt")).toHaveText("Listen and find it");
+  await expect(hands.getByTestId("v2-assessment-prompt-replay").locator("svg")).toBeVisible();
+  await expect.poll(spoken).toContain(match.prompt);
+  expect(match.prompt).toContain("cat");
+  expect(await hands.innerText()).not.toMatch(/\bcat\b/i);
+  await page.waitForTimeout(500);
+  await shot(page, "09-fixed-match");
+
+  const before = (await spoken()).filter((t) => t === match.prompt).length;
+  await page.getByTestId("v2-assessment-prompt-replay").click();
+  await expect.poll(async () => (await spoken()).filter((t) => t === match.prompt).length).toBe(before + 1);
+  await solveHandsOn(page, match);
+  await expect(page.getByTestId("hands-prompt")).toHaveText("Listen and find it");
+  expect(await hands.innerText()).not.toMatch(/\bapple\b/i);
+  const appleAnswer = (apple.activity as any).answerId;
+  const wrong = (apple.activity as any).items.find((it: any) => it.id !== appleAnswer);
+  await page.getByTestId("hands-item-" + wrong.id).click();
+  await page.getByTestId("hands-basket-basket").click();
+  await expect.poll(spoken).toContain("Listen again: apple. Which picture is an apple?");
+  expect(await hands.innerText()).not.toMatch(/\bapple\b/i);
+  expect((await spoken()).join(" ")).not.toContain("fishs");
+});

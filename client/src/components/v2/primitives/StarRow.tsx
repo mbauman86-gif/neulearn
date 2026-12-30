@@ -1,5 +1,6 @@
 /** Five stars filling up, with a flag planted at the best so far. The only one the child
  * is ever measured against is the child. */
+import { nounForCount } from "@shared/grammar";
 import { KP } from "@/lib/kpColors";
 
 export function StarRow({ filled, total, best }: { filled: number; total: number; best: number }) {
@@ -7,7 +8,7 @@ export function StarRow({ filled, total, best }: { filled: number; total: number
     <div
       className="relative mt-11 flex items-end gap-1 rounded-full bg-kp-cream px-4 py-2 shadow-md sm:gap-3 sm:px-6"
       role="img"
-      aria-label={`${filled} of ${total} stars. Best so far: ${best}.`}
+      aria-label={`${filled} of ${total} ${nounForCount("star", total)}. Best so far: ${best}.`}
       data-testid="v2-star-row"
       data-filled={filled}
       data-best={best}

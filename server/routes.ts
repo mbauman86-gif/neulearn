@@ -25,7 +25,7 @@ import { worldRouter } from "./modules/world/routes";
 import { masteryRouter } from "./modules/mastery/routes";
 import { withKidFacingGoal, withRepairedGoal } from "@shared/lessonGoal";
 import { withCountables } from "@shared/countables";
-import { handsOnAnswerMatches, isHandsOn, type HandsOnActivity } from "@shared/handsOn";
+import { handsOnAnswerMatches, isHandsOn, withHandsOnWording, type HandsOnActivity } from "@shared/handsOn";
 import { shownAsFor, withHandsOn } from "./handsOnLessons";
 import { isTappable, optionAnswerMatches, questionOptions } from "@shared/answerMatch";
 import { PLAY_SIGNAL_TYPES } from "@shared/play";
@@ -1930,7 +1930,7 @@ CRITICAL REQUIREMENTS:
       }
       const assessment = lesson.assessment && {
         ...lesson.assessment,
-        questions: lesson.assessment.questions.map(withCountables),
+        questions: lesson.assessment.questions.map((q) => withHandsOnWording(withCountables(q))),
       };
       res.json({ ...withKidFacingGoal(lesson), assessment, adaptation: adaptationHints(adaptState) });
     } catch (error: any) {

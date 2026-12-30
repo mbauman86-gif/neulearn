@@ -4,6 +4,7 @@
  */
 import { Fragment, useEffect, useState } from "react";
 import type { Countables } from "@shared/countables";
+import { nounForCount } from "@shared/grammar";
 import { useNarration } from "@/lib/useNarration";
 import { playSound } from "@/lib/playSounds";
 import { Picture } from "../art/Pictures";
@@ -35,7 +36,7 @@ export function CountingObjects({ countables }: { countables: Countables }) {
     <button
       type="button"
       onClick={(e) => count(e.target)}
-      aria-label={`Count the ${countables.object}s. ${counted.length} counted.`}
+      aria-label={`Count the ${nounForCount(countables.object, total)}. ${counted.length} counted.`}
       className={`flex min-h-[96px] max-w-full ${total > 6 ? "max-sm:flex-col" : ""} flex-wrap items-center justify-center gap-3 sm:gap-5 rounded-[32px] border-b-[6px] border-kp-leaf-mid bg-kp-leaf-light px-4 sm:px-6 py-3 shadow-md`}
       data-testid="v2-counting-objects"
       data-counted={counted.length}
