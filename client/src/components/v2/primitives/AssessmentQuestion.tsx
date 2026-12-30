@@ -31,6 +31,8 @@ export interface AssessmentQuestionData {
   readonly hint?: string;
   /** Objects to touch and count for a small sum. */
   readonly countables?: Countables;
+  /** Round 6: a hands-on drag activity. */
+  readonly activity?: import("@shared/handsOn").HandsOnActivity;
   /** Optional per-question presentation. "picture" renders the options as picture
    * tiles. A lesson-level presentation prop (below) can turn this on for all items. */
   readonly presentation?: "picture" | "default";

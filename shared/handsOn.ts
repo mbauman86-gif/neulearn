@@ -1,0 +1,277 @@
+/**
+ * Hands-on lesson questions: drag apples into a basket, sort pictures into groups, and
+ * drag the picture that matches a spoken word. Stored inside a lesson's assessment as a
+ * normal question with an "activity" field, so scoring, retries and parent evidence use
+ * the same records as every other question.
+ *
+ * The child's answer is a short code, and the server decides right or wrong from the
+ * activity stored on the lesson, never from what the browser says.
+ *   basket: the number of items put in, for example "3"
+ *   sort:   "itemId:groupId,itemId:groupId" (items left unsorted are missing)
+ *   match:  the id of the picture put in the listening basket
+ */
+
+export type HandsOnKind = "basket" | "sort" | "match";
+
+export interface HandsOnItem {
+  id: string;
+  /** Picture name from the island picture set, or a drawn shape or color. */
+  picture: string;
+  /** Spoken name, for example "apple" or "red circle". */
+  label: string;
+  /** Sort only: the group this item belongs in. */
+  group?: string;
+  /** Drawn items: a color token and a shape. */
+  color?: string;
+  shape?: "circle" | "square" | "triangle" | "star";
+}
+
+export interface HandsOnGroup {
+  id: string;
+  /** What the basket shows: a color patch, a shape, or a big letter. */
+  show: { kind: "color"; color: string } | { kind: "shape"; shape: string } | { kind: "letter"; letter: string } | { kind: "picture"; picture: string };
+  /** Spoken when the basket's speaker is tapped, for example "Things that start with sss". */
+  label: string;
+}
+
+export type HandsOnActivity =
+  | { kind: "basket"; object: string; target: number; available: number; parts?: number[] }
+  | { kind: "sort"; items: HandsOnItem[]; groups: HandsOnGroup[] }
+  | { kind: "match"; word: string; items: HandsOnItem[]; answerId: string };
+
+export interface HandsOnQuestionLike {
+  questionId: string;
+  prompt: string;
+  correctAnswer: string | number;
+  activity?: HandsOnActivity;
+}
+
+export const isHandsOn = (q: { activity?: unknown }): boolean => !!q.activity;
+
+/** The answer code that is right for this activity. */
+export function handsOnCorrectAnswer(a: HandsOnActivity): string {
+  if (a.kind === "basket") return String(a.target);
+  if (a.kind === "match") return a.answerId;
+  return a.items
+    .map((it) => `${it.id}:${it.group ?? ""}`)
+    .sort()
+    .join(",");
+}
+
+function parseSort(code: string): Map<string, string> {
+  const map = new Map<string, string>();
+  for (const part of code.split(",")) {
+    const [item, group] = part.split(":");
+    if (item && group) map.set(item.trim(), group.trim());
+  }
+  return map;
+}
+
+export function handsOnAnswerMatches(a: HandsOnActivity, childAnswer: string): boolean {
+  const given = String(childAnswer ?? "").trim();
+  if (a.kind === "basket") {
+    const n = Number(given);
+    return Number.isInteger(n) && n === a.target;
+  }
+  if (a.kind === "match") return given === a.answerId;
+  const placed = parseSort(given);
+  return a.items.every((it) => placed.get(it.id) === it.group) && placed.size === a.items.length;
+}
+
+const pluralWord = (word: string, n: number) => (n === 1 ? word : word.endsWith("s") ? word : `${word}s`);
+
+/** A parent's plain description of a hands-on answer code. */
+export function describeHandsOnAnswer(a: HandsOnActivity, code: string): string {
+  const given = String(code ?? "").trim();
+  if (a.kind === "basket") {
+    const n = Number(given);
+    if (!Number.isInteger(n)) return given;
+    return `${n} ${pluralWord(a.object, n)} in the basket`;
+  }
+  if (a.kind === "match") {
+    const item = a.items.find((it) => it.id === given);
+    return item ? `the ${item.label} picture` : given;
+  }
+  const placed = parseSort(given);
+  if (placed.size === 0) return given;
+  return a.items
+    .map((it) => {
+      const g = a.groups.find((x) => x.id === placed.get(it.id));
+      return `${it.label} in ${g ? g.label : "no basket"}`;
+    })
+    .join(", ");
+}
+
+const OBJECTS = ["apple", "star", "duck", "flower", "ball", "fish"];
+
+function basket(id: string, target: number, object: string, parts?: number[]): HandsOnQuestionLike & { type: "choice"; hint: string; activity: HandsOnActivity } {
+  const prompt = parts
+    ? `Put ${parts[0]} ${pluralWord(object, parts[0])} in the basket, then ${parts[1]} more.`
+    : `Put ${target} ${pluralWord(object, target)} in the basket.`;
+  const activity: HandsOnActivity = { kind: "basket", object, target, available: Math.min(10, Math.max(target + 3, 5)), ...(parts ? { parts } : {}) };
+  return {
+    questionId: id,
+    prompt,
+    type: "choice",
+    correctAnswer: String(target),
+    hint: parts
+      ? `Count as you drop them in: ${parts[0]}, then ${parts[1]} more.`
+      : `Count out loud as you drop each ${object} in the basket.`,
+    activity,
+  };
+}
+
+type Q = HandsOnQuestionLike & { type: "choice"; hint: string; activity: HandsOnActivity };
+
+const SORTS: Q[] = [
+  {
+    questionId: "hands-sort-color",
+    prompt: "Put the red ones in the red basket and the blue ones in the blue basket.",
+    type: "choice",
+    correctAnswer: "",
+    hint: "Look at the color of each one, then find the basket with the same color.",
+    activity: {
+      kind: "sort",
+      items: [
+        { id: "a", picture: "shape", label: "red circle", color: "red", shape: "circle", group: "red" },
+        { id: "b", picture: "shape", label: "blue square", color: "blue", shape: "square", group: "blue" },
+        { id: "c", picture: "shape", label: "red star", color: "red", shape: "star", group: "red" },
+        { id: "d", picture: "shape", label: "blue circle", color: "blue", shape: "circle", group: "blue" },
+      ],
+      groups: [
+        { id: "red", show: { kind: "color", color: "red" }, label: "the red basket" },
+        { id: "blue", show: { kind: "color", color: "blue" }, label: "the blue basket" },
+      ],
+    },
+  },
+  {
+    questionId: "hands-sort-shape",
+    prompt: "Put the circles in the circle basket and the squares in the square basket.",
+    type: "choice",
+    correctAnswer: "",
+    hint: "A circle is round. A square has four sides.",
+    activity: {
+      kind: "sort",
+      items: [
+        { id: "a", picture: "shape", label: "yellow circle", color: "yellow", shape: "circle", group: "circle" },
+        { id: "b", picture: "shape", label: "green square", color: "green", shape: "square", group: "square" },
+        { id: "c", picture: "shape", label: "purple circle", color: "purple", shape: "circle", group: "circle" },
+        { id: "d", picture: "shape", label: "orange square", color: "orange", shape: "square", group: "square" },
+      ],
+      groups: [
+        { id: "circle", show: { kind: "shape", shape: "circle" }, label: "the circle basket" },
+        { id: "square", show: { kind: "shape", shape: "square" }, label: "the square basket" },
+      ],
+    },
+  },
+  {
+    questionId: "hands-sort-color-2",
+    prompt: "Put the green ones in the green basket and the yellow ones in the yellow basket.",
+    type: "choice",
+    correctAnswer: "",
+    hint: "Look at the color of each one, then find the basket with the same color.",
+    activity: {
+      kind: "sort",
+      items: [
+        { id: "a", picture: "shape", label: "green triangle", color: "green", shape: "triangle", group: "green" },
+        { id: "b", picture: "shape", label: "yellow circle", color: "yellow", shape: "circle", group: "yellow" },
+        { id: "c", picture: "shape", label: "green square", color: "green", shape: "square", group: "green" },
+        { id: "d", picture: "shape", label: "yellow star", color: "yellow", shape: "star", group: "yellow" },
+      ],
+      groups: [
+        { id: "green", show: { kind: "color", color: "green" }, label: "the green basket" },
+        { id: "yellow", show: { kind: "color", color: "yellow" }, label: "the yellow basket" },
+      ],
+    },
+  },
+];
+
+const SOUND_SORTS: Q[] = [
+  {
+    questionId: "hands-sort-sound",
+    prompt: "Put the pictures that start with sss in the S basket, and the ones that start with mmm in the M basket.",
+    type: "choice",
+    correctAnswer: "",
+    hint: "Say the picture's name slowly. Listen to the very first sound.",
+    activity: {
+      kind: "sort",
+      items: [
+        { id: "a", picture: "sun", label: "sun", group: "s" },
+        { id: "b", picture: "map", label: "map", group: "m" },
+        { id: "c", picture: "star", label: "star", group: "s" },
+        { id: "d", picture: "mop", label: "mop", group: "m" },
+      ],
+      groups: [
+        { id: "s", show: { kind: "letter", letter: "S" }, label: "the S basket, for sss" },
+        { id: "m", show: { kind: "letter", letter: "M" }, label: "the M basket, for mmm" },
+      ],
+    },
+  },
+  {
+    questionId: "hands-sort-sound-2",
+    prompt: "Put the pictures that start with buh in the B basket, and the ones that start with fff in the F basket.",
+    type: "choice",
+    correctAnswer: "",
+    hint: "Say the picture's name slowly. Listen to the very first sound.",
+    activity: {
+      kind: "sort",
+      items: [
+        { id: "a", picture: "ball", label: "ball", group: "b" },
+        { id: "b", picture: "fish", label: "fish", group: "f" },
+        { id: "c", picture: "bus", label: "bus", group: "b" },
+        { id: "d", picture: "flower", label: "flower", group: "f" },
+      ],
+      groups: [
+        { id: "b", show: { kind: "letter", letter: "B" }, label: "the B basket, for buh" },
+        { id: "f", show: { kind: "letter", letter: "F" }, label: "the F basket, for fff" },
+      ],
+    },
+  },
+];
+
+function match(id: string, word: string, pictures: string[]): Q {
+  const items = pictures.map((p, i) => ({ id: `p${i + 1}`, picture: p, label: p }));
+  const answerId = items.find((it) => it.picture === word)!.id;
+  return {
+    questionId: id,
+    prompt: `Listen: ${word}. Drag the ${word} picture into the listening basket.`,
+    type: "choice",
+    correctAnswer: answerId,
+    hint: `Listen again: ${word}. Which picture is a ${word}?`,
+    activity: { kind: "match", word, items, answerId },
+  };
+}
+
+const MATCHES: Q[] = [
+  match("hands-match-1", "cat", ["dog", "cat", "sun"]),
+  match("hands-match-2", "fish", ["fish", "hat", "ball"]),
+  match("hands-match-3", "duck", ["cup", "tree", "duck"]),
+  match("hands-match-4", "apple", ["apple", "star", "bed"]),
+];
+
+const withAnswer = (q: Q): Q => ({ ...q, correctAnswer: handsOnCorrectAnswer(q.activity) });
+
+/**
+ * Hands-on questions for a lesson. Picks by subject and rotates by set so repeat lessons
+ * are not the same. Returns up to "count" questions with ids unique within the lesson.
+ */
+export function handsOnQuestionsFor(subject: string, setIndex: number, count: number): Q[] {
+  const n = Math.max(0, Math.trunc(setIndex) || 0);
+  let pool: Q[];
+  if (subject === "MATH") {
+    const targets = [3, 4, 2, 5, 6];
+    const t1 = targets[n % targets.length];
+    const a = 1 + (n % 3);
+    const b = 1 + ((n + 1) % 3);
+    pool = [
+      basket("hands-basket-count", t1, OBJECTS[n % OBJECTS.length]),
+      basket("hands-basket-add", a + b, OBJECTS[(n + 2) % OBJECTS.length], [a, b]),
+      SORTS[n % SORTS.length],
+    ];
+  } else if (subject === "READING") {
+    pool = [MATCHES[n % MATCHES.length], SOUND_SORTS[n % SOUND_SORTS.length], MATCHES[(n + 1) % MATCHES.length]];
+  } else {
+    pool = [SORTS[(n + 1) % SORTS.length], SORTS[(n + 2) % SORTS.length]];
+  }
+  return pool.slice(0, Math.max(0, count)).map((q, i) => ({ ...withAnswer(q), questionId: `${q.questionId}-${i + 1}` }));
+}

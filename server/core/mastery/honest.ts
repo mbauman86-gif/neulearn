@@ -19,6 +19,8 @@ import {
 
 export const skillKey = (name: string) => name.toLowerCase().replace(/_/g, " ");
 export const isSkipped = (a: LessonAttempt) => a.misconceptionTag === "skipped_for_parent";
+/** Round 6: answered while a parent was viewing as the child. Saved and shown, never scored. */
+export const isParentAnswer = (a: LessonAttempt) => a.answeredBy === "parent";
 
 /** One label per lesson template, or per lesson when there is no template. */
 export function lessonContextTag(lesson: Pick<LessonInstance, "id" | "lessonTemplateId">): string {
@@ -46,7 +48,7 @@ export function firstAnswers(attempts: LessonAttempt[]): LessonAttempt[] {
   const seen = new Set<string>();
   const out: LessonAttempt[] = [];
   for (const a of [...attempts].sort(byTime)) {
-    if (seen.has(a.questionId)) continue;
+    if (seen.has(a.questionId) || isParentAnswer(a)) continue;
     seen.add(a.questionId);
     out.push(a);
   }
@@ -55,7 +57,7 @@ export function firstAnswers(attempts: LessonAttempt[]): LessonAttempt[] {
 
 /** True when this saved answer is the first one for its question in its lesson, and not a skip. */
 export function isScoredAnswer(attempt: LessonAttempt, lessonAttemptsAll: LessonAttempt[]): boolean {
-  if (isSkipped(attempt)) return false;
+  if (isSkipped(attempt) || isParentAnswer(attempt)) return false;
   const first = firstAnswers(lessonAttemptsAll).find((a) => a.questionId === attempt.questionId);
   return !!first && first.id === attempt.id && !isSkipped(first);
 }
@@ -107,7 +109,7 @@ export function correctProgress(p: ChildSkillProgress, data: SkillLessons): Chil
     const list = attempts.filter((a) => a.lessonInstanceId === lesson.id);
     const firsts = new Set(firstAnswers(list).filter((a) => !isSkipped(a)).map((a) => a.id));
     for (const a of list) {
-      if (isSkipped(a)) continue;
+      if (isSkipped(a) || isParentAnswer(a)) continue;
       if (firsts.has(a.id)) {
         scoredAnswers += 1;
         scoredDays.add(day(a.timestamp));

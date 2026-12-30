@@ -16,6 +16,8 @@ import { LessonPlayerCub, type ShowStep } from "@/components/v2/LessonPlayerCub"
 import { LESSON_STEPS, type LessonStep } from "@/components/v2/primitives/ProgressChip";
 import { AriIntervention, type InterventionActionTag } from "@/components/v2/primitives/AriIntervention";
 import { AssessmentQuestion, type AssessmentQuestionData } from "@/components/v2/primitives/AssessmentQuestion";
+import { HandsOnQuestion } from "@/components/v2/primitives/HandsOnQuestion";
+import type { HandsOnActivity } from "@shared/handsOn";
 import { AriCub } from "@/components/v2/primitives/AriCub";
 import { Celebration } from "@/components/v2/primitives/Celebration";
 import { KidButton } from "@/components/v2/primitives/KidButton";
@@ -321,7 +323,21 @@ function Lesson({ lessonId }: { lessonId: string }) {
         showAdvance={step === "goal" || step === "show"}
         paused={help !== null}
       >
-        {(step === "try" || step === "check") && question && (
+        {(step === "try" || step === "check") && question && question.activity && (
+          <HandsOnQuestion
+            key={missKey}
+            question={{ questionId: question.questionId, prompt: question.prompt, hint: question.hint, activity: question.activity }}
+            lead={questionIndex > 0 ? undefined : step === "try" ? YOUR_TURN : SHOW_WHAT_YOU_KNOW}
+            onSubmit={handleAnswer}
+            onTogether={() => {
+              wrongStreak.current = 0;
+              moveOn();
+            }}
+            missed={missedHere}
+            paused={help !== null}
+          />
+        )}
+        {(step === "try" || step === "check") && question && !question.activity && (
           <AssessmentQuestion
             key={missKey}
             question={question}

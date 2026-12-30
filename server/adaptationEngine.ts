@@ -156,6 +156,18 @@ export function honestPaceSummary(summary: string): string {
 // The picture lean is decided only from first-try accuracy across the week's answers
 // (and fewer than NARRATION_LEAN read-aloud replays). Speed is never measured and no
 // comparison between kinds of questions is made, so the line says only that.
+export const PICTURE_COMPARE_MIN = 4;
+export const PICTURE_COMPARE_MARGIN = 0.15;
+
+/** Round 6: the picture lean line says exactly what was compared. */
+export function pictureCompareSummary(
+  childName: string,
+  picture: { total: number; correct: number },
+  other: { total: number; correct: number },
+): string {
+  return childName + " got " + picture.correct + " of " + picture.total + " picture-tile questions right on the first try, and " + other.correct + " of " + other.total + " other questions, so lessons now use picture tiles for answers.";
+}
+
 export function pictureLeanSummary(childName: string, correct: number, total: number): string {
   return `${childName} got ${correct} of ${total} questions right on the first try this week and rarely replayed the read-aloud, so lessons now use picture tiles for answers.`;
 }
@@ -163,17 +175,25 @@ export function pictureLeanSummary(childName: string, correct: number, total: nu
 const OLD_PICTURE_LINE = /^(.+?) answers fastest and most accurately with tap-and-picture questions, so lessons now lean that way\.$/;
 
 /** Rewords an old stored picture-lean line from the signal that was logged with it. */
+const ROUND5_PICTURE_LINE = /^(.+?) got (\d+ of \d+|most) questions right on the first try this week and rarely replayed the read-aloud, so lessons now use picture tiles for answers\.$/;
+
 export function honestModalitySummary(summary: string, signals: PathChangeSignal[] = []): string {
+  // Round 6: lines written before the picture comparison say what was really measured.
+  const r5 = summary.match(ROUND5_PICTURE_LINE);
+  if (r5) {
+    const count = r5[2] === "most" ? "most questions" : r5[2] + " questions";
+    return r5[1] + " got " + count + " right on the first try that week. Picture tiles and other questions were not compared then.";
+  }
   const m = summary.match(OLD_PICTURE_LINE);
   if (!m) return summary;
   for (const s of signals ?? []) {
     const logged = s.source === "lesson_attempts" ? s.detail.match(/^(\d+) tap answers, (\d+)% right first try$/) : null;
     if (logged && Number(logged[1]) > 0) {
       const total = Number(logged[1]);
-      return pictureLeanSummary(m[1], Math.round((Number(logged[2]) / 100) * total), total);
+      return m[1] + " got " + Math.round((Number(logged[2]) / 100) * total) + " of " + total + " questions right on the first try that week. Picture tiles and other questions were not compared then.";
     }
   }
-  return `${m[1]} got most questions right on the first try this week and rarely replayed the read-aloud, so lessons now use picture tiles for answers.`;
+  return m[1] + " got most questions right on the first try that week. Picture tiles and other questions were not compared then.";
 }
 
 function dateNDaysAgo(days: number): Date {
@@ -187,6 +207,7 @@ function toDateStr(d: Date): string {
 }
 
 type Derived = {
+  pictureCmp: { picture: { total: number; correct: number }; other: { total: number; correct: number } };
   overallFirstTryAcc: number | null;
   totalFirstTry: number;
   perSubject: Record<string, { total: number; correct: number; skill: string }>;
@@ -230,8 +251,29 @@ export function deriveSignals(args: {
   const perSubject: Record<string, { total: number; correct: number; skill: string }> = {};
   let totalFirstTry = 0;
   let totalFirstCorrect = 0;
-  for (const a of attempts) {
-    if (a.attemptNumber !== 1) continue;
+  // Round 6: first try means the child's own first answer to each question in a lesson.
+  // Answers given while a parent was viewing as the child are left out.
+  const childAttempts = attempts.filter((a) => a.answeredBy !== "parent");
+  const firstChild = new Set<string>();
+  const firstTryAnswers: LessonAttempt[] = [];
+  for (const a of childAttempts) {
+    const key = a.lessonInstanceId + "|" + a.questionId;
+    if (firstChild.has(key)) continue;
+    firstChild.add(key);
+    firstTryAnswers.push(a);
+  }
+  const pictureCmp = { picture: { total: 0, correct: 0 }, other: { total: 0, correct: 0 } };
+  for (const a of firstTryAnswers) {
+    if (a.shownAs === "picture") {
+      pictureCmp.picture.total += 1;
+      if (a.isCorrect) pictureCmp.picture.correct += 1;
+    } else if (a.shownAs === "tiles" || a.shownAs === "hands_on") {
+      pictureCmp.other.total += 1;
+      if (a.isCorrect) pictureCmp.other.correct += 1;
+    }
+  }
+  for (const a of firstTryAnswers) {
+    if (false) continue;
     const meta = instMeta.get(a.lessonInstanceId);
     const subject = meta?.subject ?? "UNKNOWN";
     const skill = meta?.skill ?? subject;
@@ -307,6 +349,7 @@ export function deriveSignals(args: {
   }
 
   return {
+    pictureCmp,
     overallFirstTryAcc,
     totalFirstTry,
     perSubject,
@@ -519,20 +562,23 @@ export class AdaptationEngine {
           };
         }
       } else if (
-        d.overallFirstTryAcc !== null &&
-        d.overallFirstTryAcc >= 0.8 &&
-        d.totalFirstTry >= MIN_FIRST_TRY_ATTEMPTS * 2 &&
+        d.pictureCmp.picture.total >= PICTURE_COMPARE_MIN &&
+        d.pictureCmp.other.total >= PICTURE_COMPARE_MIN &&
+        d.pictureCmp.picture.correct / d.pictureCmp.picture.total >=
+          d.pictureCmp.other.correct / d.pictureCmp.other.total + PICTURE_COMPARE_MARGIN &&
         state.preferredModality !== "picture"
       ) {
+        // Round 6: picture lean only when picture tiles beat other questions on first tries.
         target = "picture";
+        const pc = d.pictureCmp;
         reason = {
           kind: "MODALITY",
           field: "preferredModality",
           from: state.preferredModality,
           to: target,
-          summary: pictureLeanSummary(childName, Math.round(d.overallFirstTryAcc * d.totalFirstTry), d.totalFirstTry),
+          summary: pictureCompareSummary(childName, pc.picture, pc.other),
           signals: [
-            { source: "lesson_attempts", detail: `${d.totalFirstTry} tap answers, ${Math.round(d.overallFirstTryAcc * 100)}% right first try` },
+            { source: "lesson_attempts", detail: "picture tiles " + pc.picture.correct + "/" + pc.picture.total + ", other questions " + pc.other.correct + "/" + pc.other.total + " right first try" },
           ],
         };
       }

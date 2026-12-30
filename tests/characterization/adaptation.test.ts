@@ -202,7 +202,7 @@ describe("visible adapting engine (adaptationEngine)", () => {
     // Fast + accurate -> harder, longer day, tap/picture lean, math first.
     expect(a!.difficultyNudge).toBe(1);
     expect(a!.supportLevel).toBe(0);
-    expect(a!.preferredModality).toBe("picture");
+    expect(a!.preferredModality).toBeNull();
     expect(a!.dayLength).toBe("stretch");
     expect(a!.subjectOrderBias[0]).toBe("MATH");
 

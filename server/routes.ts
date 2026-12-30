@@ -25,6 +25,8 @@ import { worldRouter } from "./modules/world/routes";
 import { masteryRouter } from "./modules/mastery/routes";
 import { withKidFacingGoal, withRepairedGoal } from "@shared/lessonGoal";
 import { withCountables } from "@shared/countables";
+import { handsOnAnswerMatches, isHandsOn, type HandsOnActivity } from "@shared/handsOn";
+import { shownAsFor, withHandsOn } from "./handsOnLessons";
 import { isTappable, optionAnswerMatches, questionOptions } from "@shared/answerMatch";
 import { PLAY_SIGNAL_TYPES } from "@shared/play";
 import type { NewTreasure } from "@shared/treasures";
@@ -1899,7 +1901,7 @@ CRITICAL REQUIREMENTS:
   // Get a specific lesson by ID
   app.get("/api/adaptive/lessons/:lessonId", requireAuth, async (req: any, res) => {
     try {
-      const lesson = await storage.getLessonInstanceById(req.params.lessonId);
+      let lesson = await storage.getLessonInstanceById(req.params.lessonId);
       
       if (!lesson) {
         return res.status(404).json({ error: "Lesson not found" });
@@ -1921,6 +1923,11 @@ CRITICAL REQUIREMENTS:
       // targets (tap lean). Narration itself is always on, never removed.
       const { adaptationHints } = await import("./adaptationEngine");
       const adaptState = await storage.getChildAdaptationState(lesson.childId);
+      try {
+        lesson = await withHandsOn(lesson);
+      } catch (err) {
+        console.error("[hands-on] could not add hands-on questions:", err);
+      }
       const assessment = lesson.assessment && {
         ...lesson.assessment,
         questions: lesson.assessment.questions.map(withCountables),
@@ -2270,6 +2277,12 @@ Does the child's answer meet the criteria?`
       // Get attempt count for this question BEFORE this attempt
       const attemptCount = await storage.getAttemptCountForQuestion(lessonId, questionId);
       const currentAttempt = attemptCount + 1;
+      // Round 6: a parent viewing as the child can answer, but those answers are never scored.
+      const answeredByParent = !!req.session.userId;
+      const priorChildAnswers = (await storage.getAttemptsForLesson(lessonId))
+        .filter((a) => a.questionId === questionId && a.answeredBy !== "parent").length;
+      const handsOn = (question as { activity?: HandsOnActivity }).activity;
+      const shownAs = handsOn ? "hands_on" : await shownAsFor(lesson.childId, question);
       
       // Handle skip for parent intervention
       if (skipForParent) {
@@ -2282,6 +2295,8 @@ Does the child's answer meet the criteria?`
           correctAnswer: String(question.correctAnswer),
           isCorrect: false,
           attemptNumber: currentAttempt,
+          answeredBy: answeredByParent ? "parent" : "child",
+          shownAs,
           misconceptionTag: "skipped_for_parent",
           explanationForChild: "Skipped for parent to review later",
           hint: undefined,
@@ -2310,7 +2325,10 @@ Does the child's answer meet the criteria?`
       }
       
       const options = questionOptions(question);
-      if (options.length > 0) {
+      if (handsOn) {
+        // Hands-on: right or wrong comes from the activity saved on the lesson.
+        isCorrect = handsOnAnswerMatches(handsOn, String(childAnswer ?? ""));
+      } else if (options.length > 0) {
         // Tap to answer: the child picked one of the tiles, so only the right tile is
         // right, on every try. No spelling tolerance and no loosening on retries.
         isCorrect = optionAnswerMatches(childAnswer, question.correctAnswer, options);
@@ -2369,6 +2387,8 @@ Does the child's answer meet the criteria?`
         correctAnswer: String(question.correctAnswer),
         isCorrect,
         attemptNumber: currentAttempt,
+        answeredBy: answeredByParent ? "parent" : "child",
+        shownAs,
         misconceptionTag: hintData?.misconceptionTag,
         explanationForChild: hintData?.explanationForChild,
         hint: hintData?.hint,
@@ -2394,7 +2414,7 @@ Does the child's answer meet the criteria?`
           matchedSkillId = matchedSkill?.id;
           // Only the first answer to each question is scored. Retries and a question the
           // lesson asks again are saved and shown to the parent, but do not count.
-          if (matchedSkill && attemptCount === 0) {
+          if (matchedSkill && !answeredByParent && priorChildAnswers === 0) {
             await progressionEngine.updateChildMastery(lesson.childId, matchedSkill.id, {
               isCorrect,
               hintsUsed: hintData ? currentAttempt - 1 : 0,
@@ -2463,7 +2483,7 @@ Does the child's answer meet the criteria?`
       }
       
       // Accuracy is the first try of each question, so retries neither raise nor lower it.
-      const attempts = await storage.getAttemptsForLesson(lessonId);
+      const attempts = (await storage.getAttemptsForLesson(lessonId)).filter((a) => a.answeredBy !== "parent");
       const accuracy = lessonAccuracy(
         attempts,
         (lesson.assessment?.questions ?? []).filter(isTappable).map(q => q.questionId),

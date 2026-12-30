@@ -100,6 +100,8 @@ const tileFor = (page: Page, q: Question, right: boolean) => {
 };
 
 /** From the goal to the end, everything right. Leaves the celebration on screen. */
+import { solveHandsOn } from "./handsOnHelper";
+
 async function playLesson(page: Page) {
   await expect(page.getByTestId("v2-lesson-goal")).toBeVisible();
   const { assessment } = await lessonOnScreen(page);
@@ -107,7 +109,12 @@ async function playLesson(page: Page) {
   await page.getByTestId("v2-ready-advance-button").click();
   for (const step of ["try", "check"]) {
     await expect(page.getByTestId("v2-lesson-player-cub")).toHaveAttribute("data-step", step);
-    for (const q of assessment.questions as Question[]) {
+    for (const q of assessment.questions as any[]) {
+      if (q.activity) {
+        await expect(page.getByTestId("v2-hands-on")).toContainText(q.prompt);
+        await solveHandsOn(page, q);
+        continue;
+      }
       await expect(page.getByTestId("v2-assessment-question")).toContainText(q.prompt);
       await answer(tileFor(page, q, true));
     }
@@ -221,6 +228,7 @@ test("a lesson: see, count, miss kindly, try again, celebrate, and the island gr
   await answer(tileFor(page, first, true));
   await expect(page.getByTestId("v2-assessment-question")).toContainText(second.prompt);
   await answer(tileFor(page, second, true));
+  for (const q of (lesson.assessment.questions as any[]).slice(2)) await solveHandsOn(page, q);
 
   // Check: counting stays away until it is needed.
   await expect(page.getByTestId("v2-lesson-player-cub")).toHaveAttribute("data-step", "check");
@@ -228,6 +236,7 @@ test("a lesson: see, count, miss kindly, try again, celebrate, and the island gr
   await answer(tileFor(page, first, true));
   await expect(page.getByTestId("v2-assessment-question")).toContainText(second.prompt);
   await answer(tileFor(page, second, true));
+  for (const q of (lesson.assessment.questions as any[]).slice(2)) await solveHandsOn(page, q);
 
   // The praise names what really happened.
   await expect(page.getByTestId("v2-celebration")).toContainText("You kept trying");

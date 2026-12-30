@@ -27,7 +27,7 @@ async function family(faithMode = "FAITH_FORWARD") {
 beforeAll(async () => { app = await getTestApp(); });
 
 describe("honesty: the picture-lean line on the parent card", () => {
-  it("says the first-try count that was measured and never claims speed", async () => {
+  it("does not decide a picture lean from overall accuracy alone", async () => {
     const f = await family();
     const [inst] = await db.insert(lessonInstances).values({
       childId: f.childId, difficultyUsed: "medium", modeUsed: "hands_on", subject: "MATH", title: "Practice",
@@ -38,9 +38,8 @@ describe("honesty: the picture-lean line on the parent card", () => {
     })));
     await adaptationEngine.recomputeAdaptation(f.childId);
     const change = (await storage.getPathChanges(f.childId)).find((c) => c.kind === "MODALITY");
-    expect(change?.summary).toBe(pictureLeanSummary("Elijah", 9, 10));
-    expect(change?.summary).toContain("9 of 10");
-    expect(change?.summary).not.toMatch(/fast|quick|speed|most accurately/i);
+    // Round 6: answers with no record of how they were shown cannot be compared.
+    expect(change).toBeUndefined();
   });
 
   it("rewords an old stored line from its logged signal", async () => {
@@ -52,7 +51,7 @@ describe("honesty: the picture-lean line on the parent card", () => {
     } as any);
     await storage.upsertChildAdaptationState(f.childId, { preferredModality: "picture" });
     const view = await adaptationEngine.getAdaptationView(f.childId);
-    expect(view.summaryLines).toContain(pictureLeanSummary("Elijah", 11, 12));
+    expect(view.summaryLines).toContain("Elijah got 11 of 12 questions right on the first try that week. Picture tiles and other questions were not compared then.");
     expect(honestModalitySummary(OLD, [])).not.toMatch(/fast/i);
     expect(honestModalitySummary("Elijah picked Number Hills (math) once.")).toBe("Elijah picked Number Hills (math) once.");
   });

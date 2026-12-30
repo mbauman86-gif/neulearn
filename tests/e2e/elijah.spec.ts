@@ -1,3 +1,4 @@
+import { solveHandsOn } from "./handsOnHelper";
 import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
@@ -87,11 +88,15 @@ function correctOptionIndex(q: FixtureQuestion): number {
 async function answerAllQuestions(page: Page, questions: FixtureQuestion[], stepName: string) {
   for (let i = 0; i < questions.length; i++) {
     await expect(
-      page.getByTestId("v2-assessment-question"),
+      page.getByTestId((questions[i] as any).activity ? "v2-hands-on" : "v2-assessment-question"),
       `assessment question ${i} should be visible on ${stepName}`,
     ).toBeVisible();
     // Prompt narration fires on a 250ms delayed timeout (AssessmentQuestion.tsx).
     await page.waitForTimeout(500);
+    if ((questions[i] as any).activity) {
+      await solveHandsOn(page, questions[i]);
+      continue;
+    }
     const index = correctOptionIndex(questions[i]);
     await page.getByTestId(`v2-assessment-option-${index}`).click();
     await page.waitForTimeout(1500); // 1300ms auto-advance + margin
@@ -181,11 +186,13 @@ test("Elijah path: fresh queue, tap creates lesson, narrated math activity, real
   await assertNoFocusableTextInput(page, "lesson try step");
 
   // Try step: answer every fallback question. Last correct answer auto-advances to check.
-  await answerAllQuestions(page, fixture.questions, "try step");
+  const lessonId = new URL(page.url()).pathname.split("/").pop()!;
+  const liveQuestions = (await (await page.request.get(`/api/adaptive/lessons/${lessonId}`)).json()).assessment.questions;
+  await answerAllQuestions(page, liveQuestions, "try step");
 
   // Check step: the same questions render again; last correct answer advances to done.
   await assertNoFocusableTextInput(page, "lesson check step");
-  await answerAllQuestions(page, fixture.questions, "check step");
+  await answerAllQuestions(page, liveQuestions, "check step");
 
   await assertNoFocusableTextInput(page, "lesson done step");
   // Every finish is celebrated, and a real finish earns a treasure.

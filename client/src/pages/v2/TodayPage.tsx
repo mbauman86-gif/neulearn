@@ -36,6 +36,7 @@ import { QuietHillPanel } from "@/components/v2/World/QuietHillPanel";
 import { RestScreen } from "@/components/v2/World/RestScreen";
 import { SeaBackdrop } from "@/components/v2/World/Seascape";
 import { TreasureChest } from "@/components/v2/World/TreasureChest";
+import { SurpriseVisitor, visitorFor, type VisitorKind } from "@/components/v2/World/SurpriseVisitor";
 import type { PlayData, WorldData } from "@/components/v2/World/worldTypes";
 
 interface DailyQueueResponse {
@@ -102,6 +103,9 @@ export default function TodayPage() {
   const [helpTarget, setHelpTarget] = useState<HelpTarget>(null);
   const [muted, setMuted] = useState(effectsMuted);
   const [cameFrom] = useState(takeHomecoming);
+  const [visitor, setVisitor] = useState<VisitorKind | null>(null);
+  const [visitorSeed, setVisitorSeed] = useState(0);
+  const [freshBusy, setFreshBusy] = useState(false);
   const arrivedFor = useRef<string | null>(null);
   const lastLines = useRef<string[]>([]);
   // Once the child has chosen something, Ari does not bring up anything new.
@@ -208,6 +212,22 @@ export default function TodayPage() {
       lines.push(invitationLine(invited.placeName));
       setInvitation(invited);
       void sendEvent({ type: "INVITATION_SHOWN", subject: invited.subject });
+    }
+
+    // Round 6: a surprise visitor sometimes comes by after the child comes back from real work.
+    if (cameFrom && !isImpersonating) {
+      try {
+        const key = "neulearn.returns." + childId;
+        const n = Number(window.localStorage.getItem(key) ?? "0") + 1;
+        window.localStorage.setItem(key, String(n));
+        const v = visitorFor(n);
+        if (v) {
+          setVisitorSeed(n);
+          window.setTimeout(() => setVisitor(v), 1800);
+        }
+      } catch {
+        // Storage blocked: no visitor, nothing else changes.
+      }
     }
 
     const moment = cameFrom ? "after_activity" : "home";
@@ -428,6 +448,29 @@ export default function TodayPage() {
           }}
           onClose={closeChallenge}
         />
+      )}
+      {visitor && !overlay && (
+        <SurpriseVisitor kind={visitor} seed={visitorSeed} onClose={() => setVisitor(null)} />
+      )}
+      {isImpersonating && queue && waiting.length === 0 && !overlay && (
+        <button
+          type="button"
+          disabled={freshBusy}
+          data-testid="parent-fresh-queue"
+          onClick={async () => {
+            setFreshBusy(true);
+            try {
+              await apiRequest("POST", "/api/daily-queue/" + childId + "/regenerate", {});
+              await queryClient.invalidateQueries({ queryKey: ["/api/daily-queue"] });
+              await queryClient.invalidateQueries({ queryKey: worldKey });
+            } finally {
+              setFreshBusy(false);
+            }
+          }}
+          className="absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-full bg-white px-6 py-3 text-base font-semibold text-kp-ink shadow-lg border-2 border-kp-ink/20"
+        >
+          {freshBusy ? "Making a fresh set..." : "Make a fresh set for today"}
+        </button>
       )}
       {overlay === "rest" && (
         <RestScreen

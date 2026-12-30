@@ -1,3 +1,4 @@
+import type { HandsOnActivity } from "./handsOn";
 import { sql } from "drizzle-orm";
 import { pgTable, text, varchar, timestamp, integer, json, boolean, index, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
@@ -500,6 +501,7 @@ export type LessonInstanceAssessment = {
     answerCriteria?: string; // e.g., "any word that starts with the letter C"
     useAIValidation?: boolean; // If true, use AI to validate instead of exact match
     countables?: Countables; // Objects to touch and count for a small sum
+    activity?: HandsOnActivity; // Round 6: a hands-on drag question
   }>;
 };
 
@@ -625,7 +627,13 @@ export const lessonAttempts = pgTable("lesson_attempts", {
   explanationForChild: text("explanation_for_child"), // Kind, encouraging explanation
   hint: text("hint"), // Helpful hint for retry
   nextAction: text("next_action"), // simpler_example | guided_practice | pivot_down_difficulty
-  
+
+  // Round 6: "parent" when the answer was given while a parent was viewing as the child.
+  // Parent answers are saved and shown, but never scored.
+  answeredBy: text("answered_by").notNull().default("child"), // child | parent
+  // Round 6: how the question was shown: picture | tiles | hands_on. Null on older rows.
+  shownAs: text("shown_as"),
+
   timestamp: timestamp("timestamp").notNull().defaultNow(),
 });
 

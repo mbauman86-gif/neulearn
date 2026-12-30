@@ -5,7 +5,8 @@ import {
   childSkillProgress, lessonAttempts, lessonInstances,
   type ChildSkillProgress, type LessonAttempt, type LessonInstance, type Skill,
 } from "@shared/schema";
-import { correctedProgressFor } from "./honest";
+import { correctedProgressFor, isParentAnswer } from "./honest";
+import { describeHandsOnAnswer, type HandsOnActivity } from "@shared/handsOn";
 import { KID_SKILL_NAMES } from "@shared/kidSkillNames";
 import type {
   AnswerRound, LessonEvidence, QuestionEvidence, RuleCheck, SkillEvidence, SkillList, SkillRule, SkillSummary, SkillVerdict,
@@ -40,12 +41,19 @@ export function verdictFor(p: ChildSkillProgress | undefined, hasHistory: boolea
 }
 
 /** Splits one question's answers into rounds. A round ends at a right answer or a skip. */
-function roundsOf(attempts: LessonAttempt[]): AnswerRound[] {
+function roundsOf(attempts: LessonAttempt[], show: (code: string) => string = (c) => c): AnswerRound[] {
   const rounds: AnswerRound[] = [];
   let open: AnswerRound | null = null;
   for (const a of attempts) {
     if (!open) {
-      open = { tries: 0, firstAnswer: a.childAnswer, firstRight: a.isCorrect && !isSkipped(a), gotIt: false, skipped: false };
+      open = {
+        tries: 0,
+        firstAnswer: show(a.childAnswer),
+        firstRight: a.isCorrect && !isSkipped(a),
+        gotIt: false,
+        skipped: false,
+        ...(isParentAnswer(a) ? { byParent: true } : {}),
+      };
       rounds.push(open);
     }
     if (isSkipped(a)) {
@@ -53,7 +61,8 @@ function roundsOf(attempts: LessonAttempt[]): AnswerRound[] {
       open = null;
       continue;
     }
-    open.tries += 1;
+    // A parent-given answer is shown but is not one of the child's tries.
+    if (!isParentAnswer(a)) open.tries += 1;
     if (a.isCorrect) {
       open.gotIt = true;
       open = null;
@@ -65,6 +74,11 @@ function roundsOf(attempts: LessonAttempt[]): AnswerRound[] {
 export function lessonEvidence(lesson: LessonInstance, attempts: LessonAttempt[]): LessonEvidence {
   const ordered = [...attempts].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || a.attemptNumber - b.attemptNumber);
   const prompts = new Map((lesson.assessment?.questions ?? []).map((q) => [q.questionId, q.prompt]));
+  const activities = new Map(
+    (lesson.assessment?.questions ?? [])
+      .filter((q) => !!(q as { activity?: HandsOnActivity }).activity)
+      .map((q) => [q.questionId, (q as { activity?: HandsOnActivity }).activity!]),
+  );
   const byQuestion = new Map<string, LessonAttempt[]>();
   for (const a of ordered) byQuestion.set(a.questionId, [...(byQuestion.get(a.questionId) ?? []), a]);
   const questions: QuestionEvidence[] = [];
@@ -72,12 +86,21 @@ export function lessonEvidence(lesson: LessonInstance, attempts: LessonAttempt[]
   let firstTryTotal = 0;
   for (const [questionId, list] of Array.from(byQuestion)) {
     list.sort((a, b) => a.attemptNumber - b.attemptNumber || a.timestamp.getTime() - b.timestamp.getTime());
-    const first = list[0];
-    if (!isSkipped(first)) {
+    const childList = list.filter((a) => !isParentAnswer(a));
+    const first = childList[0];
+    if (first && !isSkipped(first)) {
       firstTryTotal += 1;
       if (first.isCorrect) firstTryRight += 1;
     }
-    questions.push({ questionId, prompt: prompts.get(questionId) ?? null, correctAnswer: first.correctAnswer, rounds: roundsOf(list) });
+    const activity = activities.get(questionId);
+    const show = activity ? (code: string) => describeHandsOnAnswer(activity, code) : (code: string) => code;
+    questions.push({
+      questionId,
+      prompt: prompts.get(questionId) ?? null,
+      correctAnswer: show(list[0].correctAnswer),
+      rounds: roundsOf(list, show),
+      ...(activity ? { handsOn: true } : {}),
+    });
   }
   const at = ordered[0]?.timestamp ?? lesson.completedAt ?? lesson.lastInteractionAt ?? lesson.createdAt;
   return {
@@ -89,7 +112,7 @@ export function lessonEvidence(lesson: LessonInstance, attempts: LessonAttempt[]
     questions,
     firstTryRight,
     firstTryTotal,
-    answers: ordered.filter((a) => !isSkipped(a)).length,
+    answers: ordered.filter((a) => !isSkipped(a) && !isParentAnswer(a)).length,
   };
 }
 

@@ -45,6 +45,8 @@ export interface AnswerRound {
   firstRight: boolean;
   gotIt: boolean;
   skipped: boolean;
+  /** Round 6: this answer was given while a parent was viewing as the child, so it is not scored. */
+  byParent?: boolean;
 }
 
 export interface QuestionEvidence {
@@ -52,6 +54,8 @@ export interface QuestionEvidence {
   prompt: string | null;
   correctAnswer: string;
   rounds: AnswerRound[];
+  /** Round 6: a drag activity. */
+  handsOn?: boolean;
 }
 
 export interface LessonEvidence {

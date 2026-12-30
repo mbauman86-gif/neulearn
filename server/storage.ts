@@ -331,6 +331,8 @@ export interface IStorage {
     explanationForChild?: string;
     hint?: string;
     nextAction?: string;
+    answeredBy?: string;
+    shownAs?: string | null;
   }): Promise<LessonAttempt>;
   getAttemptsForLesson(lessonInstanceId: string): Promise<LessonAttempt[]>;
   getAttemptCountForQuestion(lessonInstanceId: string, questionId: string): Promise<number>;
@@ -2004,6 +2006,8 @@ export class DbStorage implements IStorage {
     explanationForChild?: string;
     hint?: string;
     nextAction?: string;
+    answeredBy?: string;
+    shownAs?: string | null;
   }): Promise<LessonAttempt> {
     const [attempt] = await db.insert(lessonAttempts).values(data).returning();
     return attempt;
@@ -4612,12 +4616,15 @@ export class DbStorage implements IStorage {
 
   // Daily Queue operations
   async getDailyQueue(childId: string, date: string): Promise<DailyQueue | undefined> {
-    const [queue] = await db.select().from(dailyQueues)
+    // Round 6: regenerating marks the old queue REGENERATED and adds a new one for the
+    // same day. Return the newest queue that is still in use, so the fresh set shows.
+    const rows = await db.select().from(dailyQueues)
       .where(and(
         eq(dailyQueues.childId, childId),
         eq(dailyQueues.date, date)
-      ));
-    return queue;
+      ))
+      .orderBy(desc(dailyQueues.generatedAt));
+    return rows.find((q) => q.status !== "REGENERATED") ?? rows[0];
   }
 
   async getDailyQueueById(id: string): Promise<DailyQueue | undefined> {

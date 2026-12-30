@@ -11,6 +11,9 @@ const STEPS: SkillVerdict[] = ["learning", "practicing", "mastered"];
 const count = (n: number, one: string) => `${n} ${n === 1 ? one : one + "s"}`;
 
 function roundText(r: AnswerRound, name: string): string {
+  if (r.byParent) {
+    return "Answered while a parent was viewing: \"" + r.firstAnswer + "\"" + (r.firstRight ? ", right" : r.skipped ? ", skipped" : ", not right") + ". Not counted toward mastery.";
+  }
   if (r.tries === 0) return "Skipped.";
   const said = `${name} answered "${r.firstAnswer}".`;
   if (r.firstRight) return `${said} Right on the first try.`;
@@ -47,7 +50,10 @@ function Lesson({ lesson, name, open }: { lesson: LessonEvidence; name: string; 
         {lesson.questions.length === 0 && <li className="text-sm text-muted-foreground">No answers were recorded for this lesson.</li>}
         {lesson.questions.map((q) => (
           <li key={q.questionId} className="text-sm" data-testid="evidence-question">
-            <p className="font-medium">{q.prompt ?? "Question text was not saved."}</p>
+            <p className="font-medium">
+              {q.handsOn && <span className="mr-2 rounded bg-muted px-1.5 py-0.5 text-xs font-semibold" data-testid="evidence-hands-on">Hands-on</span>}
+              {q.prompt ?? "Question text was not saved."}
+            </p>
             {q.rounds.map((r, i) => (
               <p key={i} className="text-muted-foreground">
                 {i > 0 && <span className="font-medium text-foreground">Asked again: </span>}
