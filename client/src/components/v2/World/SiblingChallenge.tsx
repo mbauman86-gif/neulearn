@@ -19,6 +19,7 @@ import { CelebrationShow } from "../primitives/Celebration";
 import { KidButton } from "../primitives/KidButton";
 import { StarRow } from "../primitives/StarRow";
 import { TreasureArt } from "../art/TreasureArt";
+import { KP } from "@/lib/kpColors";
 import { CheerArt, RaceArt, SiblingArt, TeamArt } from "../art/SiblingArt";
 import { KidPanel } from "./KidPanel";
 import { SeaBackdrop } from "./Seascape";
@@ -74,7 +75,7 @@ export function siblingResultLine(r: Result): string {
   switch (r.outcome) {
     case "won": return `You did it! You beat your best by more than ${sib}. You earned a treasure and a little extra!`;
     case "tie": return `It's a tie! You and ${sib} both did great. You each earned a treasure!`;
-    case "other-ahead": return `Great playing! ${sib} beat their best by more this time. You earned a treasure for playing!`;
+    case "other-ahead": return `Great playing! ${sib} got further past their own best this time. You earned a treasure for playing!`;
     case "team-done": return `You and ${sib} filled the team goal together! You each earned a treasure!`;
     case "not-finished": return "This challenge is resting now. You can start a new one!";
     case "parent-played": return "Great playing! You earned this for playing.";
@@ -283,15 +284,15 @@ export function SiblingChallenge({ childId, home, onClose }: SiblingChallengePro
             <KidButton label="Not now" size="huge" onClick={onClose} data-testid="v2-sibling-not-now">
               <X size={50} strokeWidth={3.2} aria-hidden />
             </KidButton>
-            <div className="flex flex-col items-center gap-1">
-              <div className="h-16 w-16">{kind === "team" ? <TeamArt /> : <RaceArt />}</div>
+            <div className="flex items-center gap-3">
+              <div className="h-20 w-20" aria-hidden>{kind === "team" ? <TeamArt /> : <RaceArt />}</div>
               <KidButton label={kind === "team" ? "Join the team" : "Yes, play"} tone="go" size="huge" disabled={busy} onClick={() => void accept()} data-testid="v2-sibling-accept">
                 <Check size={56} strokeWidth={3.6} aria-hidden />
               </KidButton>
             </div>
           </div>
         ) : (
-          <div className="flex items-start gap-6">
+          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-6">
             <button type="button" onClick={() => void startKind("race")} disabled={busy} aria-label={`Race with ${siblingName}`}
               className="flex w-36 flex-col items-center gap-1 rounded-[28px] bg-white p-3 shadow-md border-b-[6px] border-kp-sand-deep active:translate-y-1" data-testid="v2-sibling-race">
               <div className="h-24 w-24"><RaceArt /></div>
@@ -373,7 +374,7 @@ export function SiblingChallenge({ childId, home, onClose }: SiblingChallengePro
             <div className="relative flex flex-col items-center gap-2 rounded-[28px] bg-white/80 px-6 py-4 shadow" data-testid="v2-sibling-team-goal" data-total={result.team.total}>
               <div className="flex gap-3">
                 {Array.from({ length: result.team.goal }, (_, i) => (
-                  <div key={i} className={`h-16 w-16 sm:h-20 sm:w-20 ${i < result.team!.total ? "" : "opacity-30 grayscale"}`}><TeamArt /></div>
+                  <svg key={i} viewBox="0 0 100 100" className="h-16 w-16 sm:h-20 sm:w-20" aria-hidden data-filled={i < result.team!.total}><path d="M50 8 L62 36 L92 39 L69 58 L76 88 L50 72 L24 88 L31 58 L8 39 L38 36Z" fill={i < result.team!.total ? KP.sun : KP.white} stroke={i < result.team!.total ? KP["sun-deep"] : KP["sand-deep"]} strokeWidth="7" strokeLinejoin="round" /></svg>
                 ))}
               </div>
               <span className="font-kp font-extrabold text-[22px] text-kp-ink">{result.team.total} of {result.team.goal}</span>

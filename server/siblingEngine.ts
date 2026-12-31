@@ -288,7 +288,7 @@ class SiblingEngine {
     } else {
       const w = sides.find((s) => s.childId === d.outcome)!;
       const l = sides.find((s) => s.childId !== d.outcome)!;
-      result = `${w.name} improved more on their own best (${fmt(w.score! - w.best!)} against ${fmt(l.score! - l.best!)}).`;
+      result = `${w.name} improved more compared with their own best (${fmt(w.score! - w.best!)} against ${fmt(l.score! - l.best!)}).`;
     }
     void x; void y;
     return {
