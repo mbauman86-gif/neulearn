@@ -276,7 +276,9 @@ export class PlayEngine {
   // lessons, then from the built-in sets for the same subjects.
   private async pickQuestions(childId: string, roundNumber: number): Promise<Question[]> {
     const lessons = await storage.getRecentFinishedLessons(childId, 20);
-    const subjects = Array.from(new Set(lessons.map((l) => l.subject)));
+    let subjects = Array.from(new Set(lessons.map((l) => l.subject)));
+    // A child with no finished lessons yet still gets questions from the built-in sets.
+    if (subjects.length === 0) subjects = ["MATH", "READING"];
 
     const practiced = lessons.flatMap((l) => l.assessment?.questions ?? []);
     const levels = await Promise.all(subjects.map((s) => adaptiveEngine.previewDifficulty(childId, s)));

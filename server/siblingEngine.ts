@@ -340,8 +340,9 @@ class SiblingEngine {
   async home(childId: string): Promise<SiblingHomeView> {
     const open = await this.openPairsFor(childId);
     const me = await settingsOf(childId);
-    const ready = (await storage.countFinishedLessons(childId)) > 0;
-    const look = siblingButtonLook(me.level, me.style, ready);
+    // Sibling challenges do not need a finished activity first: questions come from the
+    // child's own work, or from built-in sets at their level when there is none yet.
+    const look = siblingButtonLook(me.level, me.style, true);
     if (open.length === 0 || look === "hidden") {
       return { available: false, look: "hidden", siblings: [], current: null };
     }
