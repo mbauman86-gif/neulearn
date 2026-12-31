@@ -13,6 +13,7 @@ import SkillEvidenceCard from "@/components/SkillEvidenceCard";
 import { BuddyApprovalSection } from "@/components/BuddyApprovalSection";
 import JourneyPreviewCard from "@/components/JourneyPreviewCard";
 import AdaptationCard from "@/components/AdaptationCard";
+import SiblingChallengesCard from "@/components/SiblingChallengesCard";
 import CurriculumProgressWidget from "@/components/CurriculumProgressWidget";
 import { useAuth } from "@/lib/useAuth";
 import type { Child, RewardState, ChildSettings, AvatarTraits } from "@shared/schema";
@@ -116,6 +117,12 @@ export default function HomePage() {
       )}
 
       <BuddyApprovalSection />
+
+      {children.length > 0 && (
+        <div className="mb-8" data-testid="sibling-challenges-section">
+          <SiblingChallengesCard />
+        </div>
+      )}
 
       {children.length > 0 && (
         <div className="mb-8" data-testid="adaptation-section">

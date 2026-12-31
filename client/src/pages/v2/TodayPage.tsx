@@ -29,6 +29,7 @@ import type { DailyQueueItem } from "@shared/schema";
 import { AriCub } from "@/components/v2/primitives/AriCub";
 import { KidButton } from "@/components/v2/primitives/KidButton";
 import { ChallengeRound } from "@/components/v2/World/ChallengeRound";
+import { SiblingChallenge, type SiblingHome } from "@/components/v2/World/SiblingChallenge";
 import { IslandHome, type HelpTarget } from "@/components/v2/World/IslandHome";
 import type { Homecoming, IslandItem, IslandPlace, QueueSection } from "@/components/v2/World/IslandScene";
 import { KidPanel } from "@/components/v2/World/KidPanel";
@@ -61,7 +62,7 @@ const FAITH_LENS = {
 
 const HELP_TARGETS: HelpTarget[] = [null, "signs", "gates", "chest", "flag"];
 
-type Overlay = "chest" | "rest" | "quiet-hill" | "challenge" | null;
+type Overlay = "chest" | "rest" | "quiet-hill" | "challenge" | "sibling" | null;
 
 const snapshotOf = (world: WorldData): GrowthSnapshot =>
   Object.fromEntries(
@@ -120,6 +121,9 @@ export default function TodayPage() {
   const worldQuery = useQuery<WorldData>({ queryKey: worldKey, enabled: !!childId, refetchOnMount: "always" });
   const queue = queueQuery.data;
   const world = worldQuery.data;
+  const siblingKey = useMemo(() => ["/api/siblings", childId], [childId]);
+  const siblingQuery = useQuery<SiblingHome>({ queryKey: siblingKey, enabled: !!childId, refetchOnMount: "always" });
+  const siblingHome = siblingQuery.data;
   const settled = !!queue && !queueQuery.isFetching && !worldQuery.isFetching;
 
   /** Ari says something, and the words show beside him for the grown up. */
@@ -411,6 +415,9 @@ export default function TodayPage() {
       onHelp={help}
       onRest={() => setOverlay("rest")}
       onChest={openChest}
+      siblingLook={siblingHome?.available ? siblingHome.look : "hidden"}
+      siblingBadge={siblingHome?.current?.state === "invite" || siblingHome?.current?.state === "result"}
+      onSibling={() => setOverlay("sibling")}
       onFlag={() => {
         setChallengeSource("flag");
         setOverlay("challenge");
@@ -435,6 +442,17 @@ export default function TodayPage() {
         />
       )}
       {overlay === "quiet-hill" && <QuietHillPanel childId={childId} onClose={closeQuietHill} />}
+      {overlay === "sibling" && siblingHome && (
+        <SiblingChallenge
+          childId={childId}
+          home={siblingHome}
+          onClose={() => {
+            setOverlay(null);
+            void queryClient.invalidateQueries({ queryKey: worldKey });
+            void queryClient.invalidateQueries({ queryKey: siblingKey });
+          }}
+        />
+      )}
       {overlay === "challenge" && world && (
         <ChallengeRound
           childId={childId}

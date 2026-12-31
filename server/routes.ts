@@ -22,6 +22,7 @@ import { communityRouter } from "./modules/community/routes";
 import { aiTutorRouter } from "./modules/ai-tutor/routes";
 import { authRouter } from "./modules/auth/routes";
 import { worldRouter } from "./modules/world/routes";
+import { siblingRouter } from "./modules/world/siblingRoutes";
 import { masteryRouter } from "./modules/mastery/routes";
 import { withKidFacingGoal, withRepairedGoal } from "@shared/lessonGoal";
 import { withCountables } from "@shared/countables";
@@ -147,6 +148,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // Ari's Island: places, going further, treasures, challenges, parent play summary.
   app.use(worldRouter);
+  app.use(siblingRouter);
   app.use(masteryRouter);
 
   // Lightweight public feature-flag probe so the client can hide gated surfaces

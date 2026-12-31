@@ -12,6 +12,7 @@ import { AriCub } from "../primitives/AriCub";
 import { FaithLensButton, type FaithLensContent } from "../primitives/FaithLensButton";
 import { KidButton } from "../primitives/KidButton";
 import { ChestArt, FlagArt, TreasureArt } from "../art/TreasureArt";
+import { SiblingArt } from "../art/SiblingArt";
 import { IslandScene, type IslandSceneProps } from "./IslandScene";
 
 /** What Help is pointing at while Ari explains it. */
@@ -35,6 +36,10 @@ export interface IslandHomeProps {
   readonly onRest: () => void;
   readonly onChest: () => void;
   readonly onFlag: () => void;
+  /** Sibling challenge button. Hidden when not given or "hidden". */
+  readonly siblingLook?: PlayEffects["flag"];
+  readonly siblingBadge?: boolean;
+  readonly onSibling?: () => void;
   readonly children?: ReactNode;
 }
 
@@ -115,6 +120,22 @@ export function IslandHome(props: IslandHomeProps) {
               </span>
             )}
           </button>
+          {props.siblingLook && props.siblingLook !== "hidden" && props.onSibling && (
+            <button
+              type="button"
+              onClick={props.onSibling}
+              aria-label="Play with your brother or sister"
+              className={`relative transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
+              data-testid="v2-sibling-button"
+              data-look={props.siblingLook}
+            >
+              <Glow show={props.siblingLook === "glowing" || props.siblingLook === "big-glowing"} />
+              <SiblingArt className="relative w-full h-full" />
+              {props.siblingBadge && (
+                <span className="absolute -right-1 -top-1 h-6 w-6 rounded-full bg-kp-coral border-[3px] border-white animate-kp-bounce" aria-hidden data-testid="v2-sibling-badge" />
+              )}
+            </button>
+          )}
           {flag !== "hidden" && (
             <button
               type="button"

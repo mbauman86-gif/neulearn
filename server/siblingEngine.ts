@@ -125,16 +125,17 @@ async function expireOld(list: SiblingChallenge[]): Promise<void> {
 
 /** Team progress, counted from real finished activities. Finishes the team when the goal is met. */
 async function teamProgress(c: SiblingChallenge, pair: SiblingPair): Promise<{ counts: Record<string, number>; total: number }> {
-  const until = c.status === "FINISHED" ? c.finishedAt : null;
+  const saved = (dataOf(c) as SiblingChallengeData & { teamCounts?: Record<string, number> }).teamCounts;
+  if (c.status === "FINISHED" && saved) return { counts: saved, total: Object.values(saved).reduce((x, y) => x + y, 0) };
   const [a, b] = await Promise.all([
-    effortSince(pair.childAId, c.createdAt, until),
-    effortSince(pair.childBId, c.createdAt, until),
+    effortSince(pair.childAId, c.createdAt),
+    effortSince(pair.childBId, c.createdAt),
   ]);
-  const counts = { [pair.childAId]: a, [pair.childBId]: b };
+  const counts: Record<string, number> = { [pair.childAId]: a, [pair.childBId]: b };
   const total = a + b;
   if (c.status === "OPEN" && total >= TEAM_GOAL) {
     const contributors = Object.keys(counts).filter((id) => counts[id] > 0);
-    const data = { ...dataOf(c), outcome: "team", contributors };
+    const data = { ...dataOf(c), outcome: "team", contributors, teamCounts: counts };
     const [saved] = await db.update(siblingChallenges).set({ status: "FINISHED", finishedAt: new Date(), data })
       .where(and(eq(siblingChallenges.id, c.id), eq(siblingChallenges.status, "OPEN"))).returning();
     if (saved) Object.assign(c, saved);
@@ -380,6 +381,7 @@ class SiblingEngine {
       if (open) return { id: open.id, kind: open.kind as SiblingKind, existing: true };
       const [created] = await db.insert(siblingChallenges).values({
         pairId: pair.id, kind, startedByChildId: childId, startedBy: actor, data: { sides: {} },
+        createdAt: new Date(),
       }).returning();
       return { id: created.id, kind, existing: false };
     });

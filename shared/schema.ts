@@ -2380,6 +2380,8 @@ export type SiblingChallengeData = {
   outcome?: string;
   /** Team: children who finished at least one counted activity. */
   contributors?: string[];
+  /** Team: each child's counted activities, saved when the goal is reached. */
+  teamCounts?: Record<string, number>;
 };
 
 export type SiblingPair = typeof siblingPairs.$inferSelect;
