@@ -136,14 +136,17 @@ export class PlayEngine {
     ]);
     const finished = rounds.filter((r) => r.status === "FINISHED");
     const wins = finished.filter((r) => r.result !== "played").length;
+    // Sibling challenges: taking part earns a try treasure, a race win a small extra.
+    const { siblingTreasureCounts } = await import("./siblingEngine");
+    const sibling = await siblingTreasureCounts(childId);
     return {
       effortLessonIds,
       progress,
       counts: {
         effort: effortLessonIds.length,
         mastery: progress.reduce((sum, p) => sum + promotions(p), 0),
-        challenge_win: wins,
-        challenge_try: finished.length - wins,
+        challenge_win: wins + sibling.win,
+        challenge_try: finished.length - wins + sibling.try,
       },
     };
   }
@@ -262,6 +265,11 @@ export class PlayEngine {
       }
       return { id: round.id, questions, best, total: questions.length, countsForChild: actor === "child" };
     });
+  }
+
+  /** Questions for a sibling race: the child's own practiced work, at their own level. */
+  async siblingQuestions(childId: string, roundNumber: number): Promise<Question[]> {
+    return this.pickQuestions(childId, roundNumber);
   }
 
   // Five tappable questions from work the child already did: first from finished
@@ -388,6 +396,9 @@ export const playEngine = new PlayEngine();
  */
 export async function canFriendChallenge(childId: string, friendId: string): Promise<boolean> {
   if (!isFeatureEnabled("COMMUNITY_ENABLED") || childId === friendId) return false;
+  // No cross-family anything until legal review, whatever the community switch says.
+  const [one, two] = await Promise.all([storage.getChildById(childId), storage.getChildById(friendId)]);
+  if (!one || !two || one.parentId !== two.parentId) return false;
   const [link, ...states] = await Promise.all([
     storage.getBuddyLinkBetweenChildren(childId, friendId),
     storage.getChildAdaptationState(childId),

@@ -1,6 +1,6 @@
 import type { HandsOnActivity } from "./handsOn";
 import { sql } from "drizzle-orm";
-import { pgTable, text, varchar, timestamp, integer, json, boolean, index, primaryKey } from "drizzle-orm/pg-core";
+import { pgTable, text, varchar, timestamp, integer, json, boolean, index, uniqueIndex, primaryKey } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
 import type { Countables } from "./countables";
@@ -2334,3 +2334,53 @@ export const pathChanges = pgTable("path_changes", {
 
 export type ChildAdaptationState = typeof childAdaptationState.$inferSelect;
 export type PathChange = typeof pathChanges.$inferSelect;
+
+// Sibling challenges, same family only (Round 7). A parent turns on each pair; off by default.
+export const siblingPairs = pgTable("sibling_pairs", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  parentId: varchar("parent_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  // childAId < childBId so a pair has one row.
+  childAId: varchar("child_a_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  childBId: varchar("child_b_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  enabled: boolean("enabled").notNull().default(false),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+}, (t) => ({
+  pairUnique: uniqueIndex("sibling_pairs_pair_idx").on(t.childAId, t.childBId),
+}));
+
+export const siblingChallenges = pgTable("sibling_challenges", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  pairId: varchar("pair_id").notNull().references(() => siblingPairs.id, { onDelete: "cascade" }),
+  kind: text("kind").notNull(), // race | team
+  status: text("status").notNull().default("OPEN"), // OPEN | FINISHED | EXPIRED
+  startedByChildId: varchar("started_by_child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  startedBy: text("started_by").notNull().default("child"), // child | parent
+  // Race: per-child rounds. Team: nothing needed; progress is counted from lessons.
+  data: json("data").$type<SiblingChallengeData>().notNull().default(sql`'{}'::json`),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  finishedAt: timestamp("finished_at"),
+}, (t) => ({
+  pairIdx: index("sibling_challenges_pair_idx").on(t.pairId, t.createdAt),
+}));
+
+export type SiblingSide = {
+  actor: "child" | "parent";
+  questions: LessonInstanceAssessment["questions"];
+  best: number;
+  answers?: Array<{ questionId: string; answer: string }>;
+  score?: number;
+  finishedAt?: string;
+  cheer?: string;
+};
+
+export type SiblingChallengeData = {
+  sides?: Record<string, SiblingSide>;
+  /** Set when the challenge ends: race winner child id, "tie", or "team". */
+  outcome?: string;
+  /** Team: children who finished at least one counted activity. */
+  contributors?: string[];
+};
+
+export type SiblingPair = typeof siblingPairs.$inferSelect;
+export type SiblingChallenge = typeof siblingChallenges.$inferSelect;
