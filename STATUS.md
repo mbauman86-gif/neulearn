@@ -155,3 +155,26 @@ None of Slice 1's scope requires the deferred `children`/`curriculum`/`daily-que
 4. Typecheck-diff against the current 20-error baseline (`DATABASE_URL="postgres://x:x@localhost:5432/x" npx tsc --noEmit -p tsconfig.json 2>&1 | grep "error TS"` — compare line-shifted output, not raw count, since pre-existing errors move as lines are removed).
 5. `npm test` — must stay at 21+ passing, 0 failing.
 6. Commit with the same pattern as `811ee1a` (what moved, why, what was verified).
+
+---
+
+## Round 8 final fix round (Jan 1, 2027, about 10:35 PM ET)
+
+Fixed findings A to H from independent review 2 on kid-play.
+
+- A: For grade 5 and up, "Find something new" now picks the hardest skill not yet done today before falling back to a skill already practiced today. A test finishes lessons through /complete for grades 7 and 5 and expects a different skill each time. It fails on the old code.
+- B: Grade 5 and up with default math and reading stages start at hard on the server, for lessons and sibling races. New built-in older math (two-digit sums, multiplication, division, fractions) and reading (vocabulary, roots, figurative language) sets. Older kids at hard use only those built-in race questions, not earlier easy practiced ones.
+- C: Stretch day picks hardest first for grade 5 and up.
+- D: The parent goals card hides when there are no goals and labels the clamped grade. Grade lookups use the normalized grade. Goal progress counts FLUENT and TRANSFER instead of MASTERED.
+- E: On screens 640px and wider, the sibling button moved to sit beside Help at the bottom, clear of signs and speakers. New overlap tests cover Elijah and Micah, normal and big-glowing, at 390x844, 1024x768 and 1280x800.
+- F: "3rd grade" and "7th grade" parse correctly.
+- G: Added picture-mode unit tests, older-kid normal tiles and race speaker e2e tests.
+- H: Comment leftovers fixed. .qc-r8/ stays untracked.
+
+Checks: tsc clean, 218 unit tests in 21 files pass, 55 e2e tests pass, build ok. Independent review 3: SHIP, A to H all FIXED, two NITs only.
+
+Commits: 5887a39 (A), 849b8c4 (B), 365b214 (C to H). Preview deployed: preview-gate fast-forwarded to 365b214, Render deploy dep-dcs6v6ijnfac73aon2lg live with clear cache. Live JS index-TY493yjm.js matches the local build. Gate returns 401 without the password.
+
+Undo: move preview-gate back to 9433bd3 and redeploy.
+
+Open gaps: curriculum skills go up to grade 5 only, so grades 6 to 8 get grade 5 level work. Year-end goals exist only for K to 3, so the goals card is hidden for grades 4 to 8. Older built-in questions apply when AI lesson generation is unavailable or a template bank would be used; if AI generation succeeds, question level depends on the AI prompt.
