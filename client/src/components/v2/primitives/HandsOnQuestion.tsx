@@ -23,6 +23,7 @@ import { KP } from "@/lib/kpColors";
 import { Picture } from "../art/Pictures";
 import { KidButton } from "./KidButton";
 
+const DONE_LABEL = "Done. When you are finished, tap the green check mark.";
 const MISSES_BEFORE_TOGETHER = 3;
 const DROP_MARGIN = 36;
 const TRAY = "tray";
@@ -104,7 +105,7 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
     if (paused || spokenFor.current === question.questionId) return;
     const t = window.setTimeout(() => {
       spokenFor.current = question.questionId;
-      void speakSequence([...(lead ? [lead] : []), spokenPrompt, ...(together ? [LETS_DO_IT_TOGETHER] : [])]);
+      void speakSequence([...(lead ? [lead] : []), spokenPrompt, ...(!together && activity.kind !== "match" ? [DONE_LABEL] : []), ...(together ? [LETS_DO_IT_TOGETHER] : [])]);
     }, 250);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -392,16 +393,27 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
           Let's do this one together
         </button>
       ) : activity.kind !== "match" ? (
+        <div className="flex items-center justify-center gap-3">
         <button
           type="button"
           disabled={locked}
           onClick={() => judge(answerCode(place))}
           data-testid="hands-done"
-          aria-label="Done"
+          aria-label="Done. Check my answer"
           className="flex h-[72px] w-[112px] sm:h-[88px] sm:w-[120px] items-center justify-center rounded-full bg-kp-leaf-deep text-white shadow-md transition-transform active:translate-y-1 disabled:opacity-60"
         >
           {done === "right" ? <Check size={52} strokeWidth={3.5} aria-hidden /> : <Check size={52} strokeWidth={3.5} aria-hidden />}
         </button>
+        <button
+          type="button"
+          onClick={() => speak(DONE_LABEL, "replay")}
+          data-testid="hands-done-speaker"
+          aria-label="Hear what the Done button does"
+          className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full border-b-[6px] border-kp-ink bg-kp-ocean-deep text-white shadow-md"
+        >
+          <Volume2 size={30} aria-hidden />
+        </button>
+        </div>
       ) : null}
 
       {drag && dragged && (
