@@ -14,6 +14,7 @@ import { useNarration } from "@/lib/useNarration";
 import { TAP_AGAIN_TO_PICK } from "@/lib/childCopy";
 import { playSound } from "@/lib/playSounds";
 import { hasPicture, Picture } from "../art/Pictures";
+import { CharacterIcon } from "./CharacterIcon";
 
 export interface AnswerTilesProps {
   readonly options: ReadonlyArray<string>;
@@ -28,6 +29,7 @@ export interface AnswerTilesProps {
   readonly bigTargets: boolean;
   readonly disabled: boolean;
   readonly onPick: (option: string) => void;
+  readonly characterIcons?: boolean;
 }
 
 const isNumber = (value: string) => /^\d{1,3}$/.test(value.trim());
@@ -44,7 +46,7 @@ function Dots({ count }: { count: number }) {
 }
 
 export function AnswerTiles({
-  options, missed, right, together, reading, pictureMode, bigTargets, disabled, onPick,
+  options, missed, right, together, reading, pictureMode, bigTargets, disabled, onPick, characterIcons = false,
 }: AnswerTilesProps) {
   const { speak, speakSequence } = useNarration();
   const [armed, setArmed] = useState<string | null>(null);
@@ -54,24 +56,26 @@ export function AnswerTiles({
   const many = options.length > 4;
   const longest = Math.max(...options.map((o) => o.length));
   const sentences = longest > 14;
-  const columns = many
+  const baseColumns = many
     ? "grid-cols-4 sm:grid-cols-6"
     : sentences
       ? "grid-cols-1 sm:grid-cols-2"
       : options.length === 2 || options.length === 4
         ? "grid-cols-2"
         : "grid-cols-3";
-  const text = sentences ? "text-[24px] sm:text-[28px] leading-snug" : longest > 5 ? "text-[30px] sm:text-[42px]" : "text-[48px] sm:text-[60px]";
-  const height = many
+  const columns = characterIcons ? "grid-cols-1 sm:grid-cols-2" : baseColumns;
+  const text = characterIcons ? "" : sentences ? "text-[24px] sm:text-[28px] leading-snug" : longest > 5 ? "text-[30px] sm:text-[42px]" : "text-[48px] sm:text-[60px]";
+  const baseHeight = many
     ? "min-h-[72px]"
     : sentences
       ? bigTargets ? "min-h-[124px]" : "min-h-[96px]"
       : bigTargets ? "min-h-[156px] sm:min-h-[176px]" : "min-h-[116px] sm:min-h-[148px]";
 
+  const height = characterIcons ? "min-h-[76px] sm:min-h-[104px] !flex-row !justify-start" : baseHeight;
   return (
-    <div className={`grid gap-4 w-full ${columns} ${sentences ? "max-w-3xl" : bigTargets ? "max-w-3xl" : "max-w-2xl"}`}>
+    <div className={`grid gap-4 w-full ${columns} ${sentences || characterIcons ? "max-w-3xl" : bigTargets ? "max-w-3xl" : "max-w-2xl"}`}>
       {options.map((option, i) => {
-        const drawn = pictureMode && hasPicture(option);
+        const drawn = !characterIcons && pictureMode && hasPicture(option);
         const oneTap = isNumber(option) || isLetter(option) || drawn;
         const isMissed = missed.includes(option);
         const isRight = right === option;
@@ -113,11 +117,12 @@ export function AnswerTiles({
               aria-label={oneTap || isArmed ? option : `${option}. Tap to hear, tap again to pick.`}
               className={`relative w-full flex-1 rounded-[28px] border-b-[8px] px-3 py-3 font-kp-learn font-bold text-kp-ink shadow-md transition-transform active:translate-y-1 flex flex-col items-center justify-center gap-1 ${height} ${text} ${look} ${oneTap && !many ? "rounded-b-none border-b-0" : ""}`}
               data-testid={`v2-assessment-option-${i}`}
-              data-presentation={pictureMode ? "picture" : "default"}
+              data-presentation={pictureMode || characterIcons ? "picture" : "default"}
               data-state={isRight ? "right" : isTogether ? "together" : isMissed ? "missed" : isArmed ? "armed" : "idle"}
             >
+              {characterIcons && <CharacterIcon option={option} className="mr-3 h-14 w-14 sm:h-20 sm:w-20" />}
               {drawn && <Picture name={option} className="w-20 h-20 sm:w-28 sm:h-28" />}
-              <span className={drawn ? "text-[26px] sm:text-[30px]" : sentences ? "px-8 text-center" : "text-center"}>{option}</span>
+              <span className={characterIcons ? "flex-1 pr-8 text-left text-[21px] sm:text-[28px] leading-snug" : drawn ? "text-[26px] sm:text-[30px]" : sentences ? "px-8 text-center" : "text-center"}>{option}</span>
               {pictureMode && isNumber(option) && Number(option) <= 20 && <Dots count={Number(option)} />}
               {!oneTap && !isMissed && (
                 <span className="absolute top-2 right-3 text-kp-ocean-deep" aria-hidden>

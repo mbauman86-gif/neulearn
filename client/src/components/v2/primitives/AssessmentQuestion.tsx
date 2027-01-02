@@ -19,6 +19,7 @@ import { COUNT_WITH_ME, GOOD_TRY, LETS_DO_IT_TOGETHER, RIGHT_AFTER_RETRY, RIGHT_
 import { AnswerTiles } from "./AnswerTiles";
 import { CountingObjects } from "./CountingObjects";
 import { KidButton } from "./KidButton";
+import { CHARACTER_TAP_HINT, CharacterTapHint } from "./CharacterIcon";
 
 const MISSES_BEFORE_TOGETHER = 3;
 
@@ -60,6 +61,9 @@ export interface AssessmentQuestionProps {
   readonly bigTargets?: boolean;
   /** Ari is showing something on top, so stay quiet. */
   readonly paused?: boolean;
+  readonly characterPreReader?: boolean;
+  readonly showCharacterHint?: boolean;
+  readonly onCharacterHintShown?: () => void;
 }
 
 /** The tiles for a question. A number question without options shows 0 to 10. */
@@ -72,8 +76,9 @@ export function tilesFor(question: AssessmentQuestionData): string[] {
 const oneOf = (lines: ReadonlyArray<string>) => lines[Math.floor(Math.random() * lines.length)];
 
 export function AssessmentQuestion({
-  question, lead, onSubmit, onTogether, missed, countFromStart, presentation, autoReadOptions, bigTargets, paused = false,
+  question, lead, onSubmit, onTogether, missed, countFromStart, presentation, autoReadOptions, bigTargets, paused = false, characterPreReader = false, showCharacterHint = false, onCharacterHintShown,
 }: AssessmentQuestionProps) {
+  const [showHint] = useState(showCharacterHint);
   const { speak, speakSequence, stop } = useNarration();
   const [right, setRight] = useState<string | null>(null);
   const [reading, setReading] = useState<number | null>(null);
@@ -103,10 +108,12 @@ export function AssessmentQuestion({
       spokenFor.current = question.questionId;
       const before = lead ? [lead] : [];
       const after = together ? [LETS_DO_IT_TOGETHER] : countFromStart && question.countables ? [COUNT_WITH_ME] : [];
-      const read = autoReadOptions && !together ? options : [];
-      void speakSequence([...before, question.prompt, ...read, ...after], {
+      const read = (autoReadOptions || characterPreReader) && !together ? options : [];
+      const hint = characterPreReader && showHint && !together ? [CHARACTER_TAP_HINT] : [];
+      if (characterPreReader && showHint) onCharacterHintShown?.();
+      void speakSequence([...before, question.prompt, ...hint, ...read, ...after], {
         onLine: (i) => {
-          const n = i - before.length - 1;
+          const n = i - before.length - 1 - hint.length;
           setReading(n >= 0 && n < read.length ? n : null);
         },
       }).then(() => setReading(null));
@@ -147,7 +154,7 @@ export function AssessmentQuestion({
         <KidButton
           label="Hear the question again"
           tone="speaker"
-          onClick={() => speak(question.prompt, "replay")}
+          onClick={() => characterPreReader && showHint ? void speakSequence([question.prompt, CHARACTER_TAP_HINT], { mode: "replay" }) : speak(question.prompt, "replay")}
           data-testid="v2-assessment-prompt-replay"
         >
           <Volume2 size={32} strokeWidth={2.6} aria-hidden />
@@ -157,7 +164,10 @@ export function AssessmentQuestion({
 
       {showCounting && question.countables && <CountingObjects countables={question.countables} />}
 
+      {characterPreReader && showHint && <CharacterTapHint />}
+
       <AnswerTiles
+        characterIcons={characterPreReader}
         options={options}
         missed={missed}
         right={right}

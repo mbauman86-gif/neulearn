@@ -1,4 +1,5 @@
 import { useAuth } from "@/lib/useAuth";
+import { isOlderKidGrade } from "@shared/grade";
 /**
  * LessonPage (v2) — production wiring of the kid lesson.
  *
@@ -99,7 +100,7 @@ export default function LessonPage() {
 function Lesson({ lessonId }: { lessonId: string }) {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
-  const { isImpersonating } = useAuth();
+  const { child, isImpersonating } = useAuth();
   const { speak, stop } = useNarration();
 
   // Pull queueId / queueItemId from the URL search params so we can mark the
@@ -122,6 +123,7 @@ function Lesson({ lessonId }: { lessonId: string }) {
   const resumeAt = useRef<{ step: LessonStep; questionIndex: number } | null>(null);
   // Saves run one after another through this chain.
   const saves = useRef<Promise<unknown>>(Promise.resolve());
+  const characterHintShown = useRef(false);
 
   const { data: loadedLesson, error } = useQuery<LessonInstance>({
     queryKey: ["/api/adaptive/lessons", lessonId],
@@ -365,6 +367,9 @@ function Lesson({ lessonId }: { lessonId: string }) {
             }}
             missed={missedHere}
             countFromStart={step === "try"}
+            characterPreReader={lesson.subject === "CHARACTER" && !!child && (child.readingStage ?? "pre_reader") === "pre_reader" && !isOlderKidGrade(child.grade)}
+            showCharacterHint={!characterHintShown.current}
+            onCharacterHintShown={() => { characterHintShown.current = true; }}
             presentation={lesson.adaptation?.presentation ?? null}
             autoReadOptions={lesson.adaptation?.autoReadOptions ?? false}
             bigTargets={lesson.adaptation?.bigTargets ?? false}
