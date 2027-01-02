@@ -158,8 +158,8 @@ export default function ParentLayout({ children }: ParentLayoutProps) {
         <div className="flex flex-col flex-1 overflow-hidden">
           <header className="flex items-center h-14 px-4 border-b bg-white shrink-0">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
-            <ParentLoginNotice />
           </header>
+          <ParentLoginNotice />
           <main className="flex-1 overflow-auto bg-[var(--neulearn-surface-light)]">
             {children}
           </main>

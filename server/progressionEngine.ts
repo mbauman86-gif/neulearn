@@ -325,33 +325,20 @@ export class ProgressionEngine {
             eq(skills.gradeLevel, grade)
           ));
         
-        // Count skills at FLUENT or TRANSFER as mastered for progress calculation
-        const masteredCount = await db.select({ count: sql<number>`count(*)` })
-          .from(childSkillProgress)
-          .where(and(
-            eq(childSkillProgress.childId, childId),
-            sql`${childSkillProgress.masteryLevel} IN ('FLUENT', 'TRANSFER')`
-          ));
-        
-        let total = Number(totalSkills[0]?.count || 0);
-        let mastered = Number(masteredCount[0]?.count || 0);
+        // Count only the skills included in this subject's and grade's denominator.
+        const hideFaith = subject === "CHARACTER" && await this.hidesFaith(childId);
+        const subjectSkills = (await db.select().from(skills).where(and(
+          eq(skills.subject, subject),
+          eq(skills.gradeLevel, grade)
+        ))).filter((s) => !(hideFaith && isFaithOnlySkill(s)));
+        const visibleIds = new Set(subjectSkills.map((s) => s.id));
+        const progress = await db.select().from(childSkillProgress)
+          .where(eq(childSkillProgress.childId, childId));
+        const total = subjectSkills.length;
+        const mastered = new Set(progress
+          .filter((p) => visibleIds.has(p.skillId) && (p.masteryLevel === "FLUENT" || p.masteryLevel === "TRANSFER"))
+          .map((p) => p.skillId)).size;
 
-        // Hidden faith skills must not change CHARACTER progress for Values Only children.
-        if (subject === "CHARACTER" && await this.hidesFaith(childId)) {
-          const characterSkills = await db.select().from(skills).where(eq(skills.subject, "CHARACTER"));
-          const hidden = characterSkills.filter((s) => isFaithOnlySkill(s));
-          total -= hidden.filter((s) => s.gradeLevel === grade).length;
-          const hiddenIds = new Set(hidden.map((s) => s.id));
-          if (hiddenIds.size > 0) {
-            const progress = await db.select().from(childSkillProgress).where(eq(childSkillProgress.childId, childId));
-            mastered -= progress.filter((p) =>
-              hiddenIds.has(p.skillId) && (p.masteryLevel === "FLUENT" || p.masteryLevel === "TRANSFER")
-            ).length;
-          }
-          total = Math.max(0, total);
-          mastered = Math.max(0, mastered);
-        }
-        
         currentStrands.push({
           strandId: currentSkill.strand,
           strandName: currentSkill.strand,

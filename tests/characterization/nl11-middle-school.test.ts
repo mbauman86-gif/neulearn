@@ -333,9 +333,15 @@ describe("grades 6 to 8 in the database", () => {
 
       for (const mode of ["VALUES_ONLY", "FAITH_FORWARD"]) {
         const kid = await family(grade, mode);
+        const math = all.filter((x) => x.subject === "MATH" && x.gradeLevel === grade);
+        const reading = all.find((x) => x.subject === "READING" && x.gradeLevel === grade)!;
+        const otherGradeFaith = all.find((x) => isFaithOnlySkill(x) && x.gradeLevel !== grade)!;
         await db.insert(childSkillProgress).values([
           { childId: kid.id, skillId: visible[0].id, masteryLevel: "FLUENT" },
           { childId: kid.id, skillId: hidden[0].id, masteryLevel: "TRANSFER" },
+          { childId: kid.id, skillId: math[0].id, masteryLevel: "FLUENT" },
+          { childId: kid.id, skillId: reading.id, masteryLevel: "TRANSFER" },
+          { childId: kid.id, skillId: otherGradeFaith.id, masteryLevel: "FLUENT" },
         ]);
         const parent = request.agent(app);
         await parent.post("/api/auth/login").send({ email: kid.email, password: "password123" });

@@ -10,7 +10,7 @@ import {
   ToastViewport,
 } from "@/components/ui/toast"
 
-/** Parent login confirmation lives in the parent header, where it cannot cover content. */
+/** Parent login confirmation sits above the parent content, where it cannot cover content. */
 export function ParentLoginNotice() {
   const { toasts } = useToast()
   const notice = toasts.find((t) => t.inlineParent && t.open)
@@ -27,7 +27,7 @@ export function ParentLoginNotice() {
 
   if (!notice) return null
   return (
-    <div className="ml-auto flex min-w-0 items-center gap-2" role="status" data-testid="parent-login-notice">
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b bg-white px-4 py-1" role="status" data-testid="parent-login-notice">
       <p className="text-xs leading-tight text-foreground sm:text-sm">
         <span className="font-semibold">{notice.title}</span>{" "}
         <span>{notice.description}</span>

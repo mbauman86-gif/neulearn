@@ -21,7 +21,7 @@ test("NL-12: phone parent login notice stays in the header and can be dismissed"
   await login();
   const notice = page.getByTestId("parent-login-notice");
   await expect(notice).toBeVisible();
-  await expect(page.locator("header").getByTestId("parent-login-notice")).toHaveCount(1);
+  await expect(notice).toHaveCount(1);
   const n = (await notice.boundingBox())!;
   const main = (await page.locator("main").boundingBox())!;
   expect(n.y + n.height).toBeLessThanOrEqual(main.y + 1);
