@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Progress } from "@/components/ui/progress";
-import { Flame, Trophy, CheckCircle2, Calendar } from "lucide-react";
+import { CheckCircle2, Calendar } from "lucide-react";
 
 interface ChildProgressSummary {
   childId: string;
@@ -80,7 +80,7 @@ export default function ProgressOverviewWidget() {
       <CardContent className="space-y-6">
         {selectedChild && (
           <>
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-2 gap-4">
               <div className="p-4 rounded-lg bg-muted/50 space-y-1">
                 <div className="flex items-center gap-2 text-muted-foreground text-sm">
                   <CheckCircle2 className="w-4 h-4" />
@@ -90,30 +90,6 @@ export default function ProgressOverviewWidget() {
                   {selectedChild.todayCompleted}/{selectedChild.todayTotal}
                 </p>
                 <p className="text-xs text-muted-foreground">tasks done</p>
-              </div>
-
-              <div className="p-4 rounded-lg bg-muted/50 space-y-1">
-                <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                  <Flame className="w-4 h-4 text-orange-500" />
-                  <span>Streak</span>
-                </div>
-                <p className="text-2xl font-bold" data-testid="text-streak">
-                  {selectedChild.streakDays}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {selectedChild.streakDays === 1 ? 'day' : 'days'}
-                </p>
-              </div>
-
-              <div className="p-4 rounded-lg bg-muted/50 space-y-1">
-                <div className="flex items-center gap-2 text-muted-foreground text-sm">
-                  <Trophy className="w-4 h-4 text-yellow-500" />
-                  <span>Points</span>
-                </div>
-                <p className="text-2xl font-bold" data-testid="text-points">
-                  {selectedChild.totalPoints}
-                </p>
-                <p className="text-xs text-muted-foreground">earned</p>
               </div>
 
               <div className="p-4 rounded-lg bg-muted/50 space-y-1">
@@ -170,6 +146,11 @@ export default function ProgressOverviewWidget() {
                 })}
               </div>
             </div>
+            <details className="border-t pt-3 text-sm" data-testid="legacy-points">
+              <summary className="cursor-pointer text-muted-foreground">More details: saved points</summary>
+              <p className="mt-2">Points saved: <span data-testid="text-points">{selectedChild.totalPoints}</span></p>
+              <p className="text-xs text-muted-foreground">Points are only a count of game rewards. They do not show how much your child has learned.</p>
+            </details>
           </>
         )}
       </CardContent>

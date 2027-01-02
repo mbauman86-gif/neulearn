@@ -9,6 +9,7 @@ import AddChildDialog from "@/components/AddChildDialog";
 import { EditChildDialog } from "@/components/EditChildDialog";
 import CreateLessonDialog from "@/components/CreateLessonDialog";
 import ProgressOverviewWidget from "@/components/ProgressOverviewWidget";
+import ParentChildSummary from "@/components/ParentChildSummary";
 import SkillEvidenceCard from "@/components/SkillEvidenceCard";
 import { BuddyApprovalSection } from "@/components/BuddyApprovalSection";
 import JourneyPreviewCard from "@/components/JourneyPreviewCard";
@@ -84,8 +85,14 @@ export default function HomePage() {
   }
 
   return (
-    <div className="max-w-7xl mx-auto px-4 md:px-8 py-8">
-      {children.length > 0 && <ProgressOverviewWidget />}
+    <div className="max-w-7xl mx-auto px-4 md:px-8 py-4 md:py-8">
+      {children.length > 0 && (
+        <section className="mb-8 grid md:grid-cols-2 gap-4" aria-label="Children at a glance" data-testid="parent-summary-section">
+          {children.map((child) => (
+            <ParentChildSummary key={child.id} childId={child.id} childName={child.name} />
+          ))}
+        </section>
+      )}
 
       {children.length > 0 && (
         <div className="mb-8">
@@ -118,7 +125,7 @@ export default function HomePage() {
       )}
 
       {children.length > 0 && (
-        <div className="mb-8" data-testid="kid-sessions-section">
+        <div id="sessions-section" className="mb-8 scroll-mt-4" data-testid="kid-sessions-section">
           <h2 className="text-2xl font-semibold mb-2">Sessions</h2>
           <p className="text-muted-foreground mb-4">How often each child has spent time playing in NeuLearn.</p>
           <div className="grid md:grid-cols-2 gap-6">
@@ -138,7 +145,7 @@ export default function HomePage() {
       )}
 
       {children.length > 0 && (
-        <div className="mb-8" data-testid="adaptation-section">
+        <div id="adaptation-section" className="mb-8 scroll-mt-4" data-testid="adaptation-section">
           <h2 className="text-2xl font-semibold mb-4">How NeuLearn is adapting</h2>
           <div className="grid md:grid-cols-2 gap-6">
             {children.map((child) => (
@@ -169,7 +176,7 @@ export default function HomePage() {
 
       <div className="flex items-center justify-between gap-4 mb-6 flex-wrap">
         <div>
-          <h2 className="text-3xl font-semibold mb-2">My Children</h2>
+          <h2 id="my-children" className="scroll-mt-4 text-3xl font-semibold mb-2">My Children</h2>
           <p className="text-muted-foreground">
             Manage your children's learning journey
           </p>
@@ -195,7 +202,7 @@ export default function HomePage() {
           </Button>
         </div>
       ) : (
-        <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+        <div className="mb-8 grid md:grid-cols-2 lg:grid-cols-3 gap-6">
           {children.map((child) => (
             <ChildCard
               key={child.id}
@@ -212,6 +219,8 @@ export default function HomePage() {
           ))}
         </div>
       )}
+
+      {children.length > 0 && <ProgressOverviewWidget />}
 
       <AddChildDialog
         open={showAddDialog}

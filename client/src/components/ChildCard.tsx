@@ -1,7 +1,7 @@
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { BookOpen, Settings, TrendingUp, Eye, Plus } from "lucide-react";
+import { Settings, TrendingUp, Eye, Plus } from "lucide-react";
 import { AvatarRenderer } from "@/components/AvatarRenderer";
 import type { AvatarTraits } from "@shared/schema";
 import { defaultAvatarTraits } from "@shared/schema";
@@ -68,12 +68,7 @@ export default function ChildCard({
                 <span className="text-muted-foreground">Today:</span>
                 <span className="font-medium" data-testid={`text-completion-${name}`}>{completionPercent}% complete</span>
               </div>
-              <div className="flex items-center gap-2 text-sm">
-                <BookOpen className="w-4 h-4 text-muted-foreground" />
-                <span className="text-muted-foreground">Points:</span>
-                <span className="font-medium" data-testid={`text-points-${name}`}>{points}</span>
-              </div>
-            </div>
+                          </div>
             <div className="flex flex-col gap-2 mt-4">
               <div className="flex gap-2">
                 <Button
