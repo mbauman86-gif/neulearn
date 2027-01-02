@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll } from "vitest";
+import { describe, it, expect, beforeAll, vi } from "vitest";
 import request from "supertest";
 import bcrypt from "bcrypt";
 import { eq } from "drizzle-orm";
@@ -263,8 +263,9 @@ describe("grades 6 to 8 in the database", () => {
       await parent.post("/api/auth/login").send({ email: kid.email, password: "password123" });
       const prog = await parent.get("/api/curriculum/progression/" + kid.id);
       expect(prog.status).toBe(200);
-      const recs = await parent.get("/api/curriculum/next-skills/" + kid.id).catch(() => null);
-      const shown = JSON.stringify(prog.body) + (recs && recs.status === 200 ? JSON.stringify(recs.body) : "");
+      const recs = await parent.get("/api/curriculum/next-skills/" + kid.id);
+      expect(recs.status).toBe(200);
+      const shown = JSON.stringify(prog.body) + JSON.stringify(recs.body);
       const reviewIds = (prog.body.needsReviewSkills ?? []).map((s: any) => s.id);
       if (mode === "VALUES_ONLY") {
         for (const id of reviewIds) expect(faithIds.has(id)).toBe(false);
@@ -280,4 +281,102 @@ describe("grades 6 to 8 in the database", () => {
       }
     }
   });
+  it("grade 5 daily queue keeps new skills in their existing order, after an in-progress skill", async () => {
+    const { storage } = await import("../../server/storage");
+    const all = await db.select().from(skills);
+    const base = all.find((s) => s.subject === "MATH")!;
+    const fixture = [
+      { id: "g3", gradeLevel: "3" },
+      { id: "g5", gradeLevel: "5" },
+      { id: "g1", gradeLevel: "1" },
+      { id: "g4", gradeLevel: "4" },
+      { id: "g2", gradeLevel: "2" },
+      { id: "g7", gradeLevel: "7" },
+    ].map((s) => ({ ...base, ...s, name: s.id, subject: "MATH", prerequisiteSkillIds: [] }));
+
+    const kid = await family("5", "VALUES_ONLY");
+    try {
+      vi.spyOn(storage, "getAllSkills").mockResolvedValue(fixture);
+      const settings = (await storage.getChildSettings(kid.id))!;
+      vi.spyOn(storage, "getChildSettings").mockResolvedValue({ ...settings, subjectsEnabled: ["MATH"], faithMode: "VALUES_ONLY" });
+      const progressSpy = vi.spyOn(storage, "getChildSkillProgress").mockResolvedValue([]);
+
+      const core = async () => (await generateDailyQueue(kid.id, new Date().toISOString().slice(0, 10)))
+        .filter((i) => i.type === "CORE_LEARNING").map((i) => i.skillId);
+
+      for (const grade of ["5", "Grade 5", "5th"]) {
+        await db.update(children).set({ grade }).where(eq(children.id, kid.id));
+        expect(await core(), grade).toEqual(["g3", "g5"]);
+      }
+
+      progressSpy.mockResolvedValue([{ skillId: "g2", masteryLevel: "DEVELOPING", childId: kid.id } as any]);
+      expect(await core()).toEqual(["g2", "g3"]);
+
+      // The same fixture confirms that middle school still starts with its hardest grade.
+      progressSpy.mockResolvedValue([]);
+      await db.update(children).set({ grade: "7" }).where(eq(children.id, kid.id));
+      expect(await core()).toEqual(["g7", "g5"]);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("CHARACTER progress excludes hidden faith skills only for Values Only children", async () => {
+    const { progressionEngine } = await import("../../server/progressionEngine");
+    const all = await db.select().from(skills);
+    for (const grade of ["6", "7", "8"]) {
+      const character = all.filter((s) => s.subject === "CHARACTER" && s.gradeLevel === grade);
+      const hidden = character.filter((s) => isFaithOnlySkill(s));
+      const visible = character.filter((s) => !isFaithOnlySkill(s));
+      expect(hidden.length).toBeGreaterThan(0);
+      expect(visible.length).toBeGreaterThan(1);
+
+      for (const mode of ["VALUES_ONLY", "FAITH_FORWARD"]) {
+        const kid = await family(grade, mode);
+        await db.insert(childSkillProgress).values([
+          { childId: kid.id, skillId: visible[0].id, masteryLevel: "FLUENT" },
+          { childId: kid.id, skillId: hidden[0].id, masteryLevel: "TRANSFER" },
+        ]);
+        const parent = request.agent(app);
+        await parent.post("/api/auth/login").send({ email: kid.email, password: "password123" });
+        const response = await parent.get("/api/curriculum/progression/" + kid.id);
+        expect(response.status).toBe(200);
+        const context = await progressionEngine.getProgressionContext(kid.id, grade);
+        const strand = context.currentStrands.find((s) => s.subject === "CHARACTER");
+        expect(strand, grade + " " + mode).toBeTruthy();
+        const expected = mode === "VALUES_ONLY"
+          ? Math.round(1 / visible.length * 100)
+          : Math.round(2 / character.length * 100);
+        expect(strand!.progressPercent, grade + " " + mode).toBe(expected);
+        const returned = (response.body.currentStrands ?? []).find((s: any) => s.subject === "CHARACTER");
+        expect(returned?.progressPercent, grade + " " + mode).toBe(expected);
+      }
+    }
+  });
+
+  it("lesson intro uses older visuals only for children in grade 5 and up", async () => {
+    const { lessonInstances } = await import("../../shared/schema");
+    for (const grade of ["K", "1", "2", "3", "4", "5", "7"]) {
+      const kid = await family(grade);
+      const [lesson] = await db.insert(lessonInstances).values({
+        childId: kid.id, difficultyUsed: "easy", modeUsed: "hands_on", subject: "MATH",
+        title: "Add little numbers", objective: "Add numbers", targetSkillName: "Addition within 5",
+        steps: [], date: new Date().toISOString().slice(0, 10),
+      }).returning();
+      const response = await kid.agent.get("/api/adaptive/lessons/" + lesson.id);
+      expect(response.status, grade).toBe(200);
+      if (grade === "5" || grade === "7") expect(response.body.olderKidVisual, grade).toBe(true);
+      else expect(response.body, grade).not.toHaveProperty("olderKidVisual");
+    }
+    const { olderLessonVisualKind } = await import("../../shared/olderLessonVisual");
+    expect(olderLessonVisualKind("MATH", "Two-Step Equations and Inequalities")).toBe("equation");
+    expect(olderLessonVisualKind("MATH", "Ratios and Unit Rates")).toBe("ratio");
+    expect(olderLessonVisualKind("MATH", "Slope and Linear Relationships")).toBe("graph");
+    expect(olderLessonVisualKind("READING", "Central Idea and Summary")).toBe("book");
+    expect(olderLessonVisualKind("CHARACTER", "Integrity Under Pressure")).toBe("compass");
+    for (const s of MIDDLE_SCHOOL_SKILLS) {
+      if (olderLessonVisualKind(s.subject, s.name) === "faith") expect(s.faithOnly, s.name).toBeTruthy();
+    }
+  });
+
 });

@@ -333,8 +333,24 @@ export class ProgressionEngine {
             sql`${childSkillProgress.masteryLevel} IN ('FLUENT', 'TRANSFER')`
           ));
         
-        const total = Number(totalSkills[0]?.count || 0);
-        const mastered = Number(masteredCount[0]?.count || 0);
+        let total = Number(totalSkills[0]?.count || 0);
+        let mastered = Number(masteredCount[0]?.count || 0);
+
+        // Hidden faith skills must not change CHARACTER progress for Values Only children.
+        if (subject === "CHARACTER" && await this.hidesFaith(childId)) {
+          const characterSkills = await db.select().from(skills).where(eq(skills.subject, "CHARACTER"));
+          const hidden = characterSkills.filter((s) => isFaithOnlySkill(s));
+          total -= hidden.filter((s) => s.gradeLevel === grade).length;
+          const hiddenIds = new Set(hidden.map((s) => s.id));
+          if (hiddenIds.size > 0) {
+            const progress = await db.select().from(childSkillProgress).where(eq(childSkillProgress.childId, childId));
+            mastered -= progress.filter((p) =>
+              hiddenIds.has(p.skillId) && (p.masteryLevel === "FLUENT" || p.masteryLevel === "TRANSFER")
+            ).length;
+          }
+          total = Math.max(0, total);
+          mastered = Math.max(0, mastered);
+        }
         
         currentStrands.push({
           strandId: currentSkill.strand,
