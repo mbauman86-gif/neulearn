@@ -6,6 +6,7 @@
  */
 import type { ReactNode } from "react";
 import { Hand, Moon, Music } from "lucide-react";
+import { useAuth } from "@/lib/useAuth";
 import type { PlayEffects } from "@shared/play";
 import type { NewTreasure } from "@shared/treasures";
 import { AriCub } from "../primitives/AriCub";
@@ -75,13 +76,25 @@ function CompassBadge() {
   );
 }
 
+// The header band and the bottom toolbar band. The scene reserves these so no sign is
+// hidden behind them. A parent viewing as the child adds the 72px preview bar on top.
+const HEADER_RESERVE = 100;
+const FOOTER_RESERVE = 132;
+const PREVIEW_BAR = 72;
+
 export function IslandHome(props: IslandHomeProps) {
   const { scene, line, isTalking, effectsMuted, flag, peek, helpTarget, faithLens } = props;
   const glowing = flag === "glowing" || flag === "big-glowing";
+  const { isImpersonating } = useAuth();
+  const topBar = isImpersonating ? PREVIEW_BAR : 0;
 
   return (
-    <div className="kp-root fixed inset-0 overflow-hidden font-kp text-kp-ink" data-testid="v2-today-cub">
-      <IslandScene {...scene} />
+    <div
+      className="kp-root fixed inset-x-0 bottom-0 overflow-hidden font-kp text-kp-ink"
+      style={{ top: topBar }}
+      data-testid="v2-today-cub"
+    >
+      <IslandScene {...scene} insetTop={HEADER_RESERVE} insetBottom={FOOTER_RESERVE} />
 
       <header className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-3 sm:px-4 max-sm:bg-kp-sky max-sm:rounded-b-[28px] max-sm:shadow-md pointer-events-none">
         <div className="flex min-w-0 items-center gap-2 pointer-events-auto">
@@ -137,7 +150,7 @@ export function IslandHome(props: IslandHomeProps) {
         </button>
       )}
 
-      <footer className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:px-4 max-sm:bg-kp-sand max-sm:rounded-t-[28px] max-sm:shadow-[0_-4px_12px_rgba(43,33,64,0.18)] pointer-events-none">
+      <footer className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:px-4 max-sm:bg-kp-sand max-sm:rounded-t-[28px] max-sm:shadow-[0_-4px_12px_rgba(43,33,64,0.18)] pointer-events-none" data-testid="v2-island-toolbar">
         <KidButton label="Help" tone="sun" size="large" onClick={props.onHelp} className="pointer-events-auto" data-testid="v2-stuck-button">
           <Hand size={36} strokeWidth={2.4} aria-hidden />
         </KidButton>

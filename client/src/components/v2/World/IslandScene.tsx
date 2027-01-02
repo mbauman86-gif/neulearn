@@ -69,6 +69,10 @@ export interface IslandSceneProps {
   readonly onHearGate: (subject: PlaceSubject) => void;
   readonly onQuietHill: () => void;
   readonly onSeeAll?: () => void;
+  /** Space reserved at the top for the island header so signs are never behind it (px). */
+  readonly insetTop?: number;
+  /** Space reserved at the bottom for the toolbar so signs are never behind it (px). */
+  readonly insetBottom?: number;
 }
 
 const RINGS: Record<QueueSection, string> = {
@@ -271,10 +275,17 @@ export function IslandScene(props: IslandSceneProps) {
     () => layoutFor(shape, places.length, quietHill !== null),
     [shape, places.length, quietHill !== null],
   );
+  // The header and the bottom toolbar each reserve their own band of the screen. The
+  // island fits (desktop) or scrolls (phone) in the space between them, so no sign is ever
+  // hidden behind either. When a parent views as the child, the top band also holds the
+  // parent bar, so the usable height shrinks exactly as the reserves grow.
+  const insetTop = props.insetTop ?? 0;
+  const insetBottom = props.insetBottom ?? 0;
+  const availH = Math.max(1, size.height - insetTop - insetBottom);
   const scale =
-    shape === "phone" ? size.width / layout.width : Math.min(size.width / layout.width, size.height / layout.height);
+    shape === "phone" ? size.width / layout.width : Math.min(size.width / layout.width, availH / layout.height);
   const offsetX = (size.width - layout.width * scale) / 2;
-  const offsetY = shape === "phone" ? 0 : (size.height - layout.height * scale) / 2;
+  const offsetY = shape === "phone" ? insetTop : insetTop + (availH - layout.height * scale) / 2;
 
   const boxes = places.map((place, i) => ({
     place,
@@ -298,7 +309,7 @@ export function IslandScene(props: IslandSceneProps) {
     if (!box) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (shape === "phone") {
-      ref.current?.scrollTo({ top: Math.max(0, box.y * scale - 120), behavior: calm ? "auto" : "smooth" });
+      ref.current?.scrollTo({ top: Math.max(0, box.y * scale + insetTop - 120), behavior: calm ? "auto" : "smooth" });
       return;
     }
     if (calm) return;
@@ -350,7 +361,7 @@ export function IslandScene(props: IslandSceneProps) {
       data-testid="v2-island-scene"
       data-shape={shape}
     >
-      <div className="relative" style={{ height: shape === "phone" ? layout.height * scale : "100%" }}>
+      <div className="relative" style={{ height: shape === "phone" ? layout.height * scale + insetTop + insetBottom : "100%" }}>
         <div
           className={`${FULL} transition-transform duration-700 ease-in-out`}
           style={{
