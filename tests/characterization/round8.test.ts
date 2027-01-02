@@ -4,7 +4,7 @@ import bcrypt from "bcrypt";
 import { eq } from "drizzle-orm";
 import { getTestApp } from "../setup/testApp";
 import { db } from "../../server/db";
-import { users, children, childSettings } from "../../shared/schema";
+import { users, children, childSettings, childSkillProgress } from "../../shared/schema";
 import { seedSkills } from "../../server/seedSkills";
 import { gradeForSkillPicking, isOlderKidGrade, skillGradeIndex } from "../../shared/grade";
 
@@ -191,4 +191,53 @@ describe("a child above grade 5 gets work at the hardest level each subject has 
       expect(order.indexOf(levelOf.get(item.skillId)!)).toBeLessThanOrEqual(order.indexOf("2"));
     }
   });
+});
+
+describe("Find something new opens a different skill each time for grade 5 and up (review 2, A)", () => {
+  it("finishing lessons through /complete never reopens the skill just finished", async () => {
+    const app = await getTestApp();
+    await seedSkills();
+    const { seedCurriculumProgressions } = await import("../../server/seedCurriculum");
+    await seedCurriculumProgressions();
+    const pinHash = await bcrypt.hash("1234", 4);
+    const all = await db.select().from(skills);
+    const subjectOf = new Map(all.map((s) => [s.id, s.subject]));
+
+    for (const grade of ["7", "5"]) {
+      const tag = Math.random().toString(36).slice(2);
+      const email = `r8-new-${tag}@example.com`;
+      await request.agent(app).post("/api/auth/signup").send({ email, password: "password123" });
+      const [user] = await db.select().from(users).where(eq(users.email, email));
+      const [child] = await db
+        .insert(children)
+        .values({ parentId: user.id, name: "Older", grade, username: `r8-new-${tag}`, pinHash })
+        .returning();
+      await db.insert(childSettings).values({ childId: child.id });
+      const agent = request.agent(app);
+      expect((await agent.post("/api/auth/child/login").send({ username: `r8-new-${tag}`, pin: "1234" })).status).toBe(200);
+
+      const queue = (await agent.get(`/api/daily-queue/${child.id}`)).body;
+      const subjects = [...new Set((queue.items as any[]).map((i) => i.subject))].filter((s) =>
+        ["MATH", "READING", "CHARACTER", "SCIENCE"].includes(s as string),
+      ) as string[];
+      expect(subjects.length).toBeGreaterThan(0);
+
+      for (const subject of subjects) {
+        const opened: string[] = [];
+        for (let n = 0; n < 6; n++) {
+          const next = await agent.post(`/api/daily-queue/${queue.id}/areas/${subject}/next`).send({});
+          expect(next.status, `grade ${grade} ${subject} tap ${n}`).toBe(200);
+          const skillId = next.body.item?.skillId;
+          expect(skillId).toBeTruthy();
+          opened.push(skillId);
+          const done = await agent.post(`/api/adaptive/lessons/${next.body.lessonInstanceId}/complete`).send({});
+          expect(done.status).toBe(200);
+        }
+        expect(new Set(opened).size, `grade ${grade} ${subject} opened ${opened.join(",")}`).toBe(opened.length);
+        // And the skill progress really was recorded, so this is the real finished path.
+        const progress = await db.select().from(childSkillProgress).where(eq(childSkillProgress.childId, child.id));
+        expect(progress.some((p) => subjectOf.get(p.skillId) === subject)).toBe(true);
+      }
+    }
+  }, 120_000);
 });

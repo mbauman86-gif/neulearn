@@ -1,5 +1,5 @@
 import { isFaithMode } from "@shared/quietHill";
-import { gradeForSkillPicking, isAboveTopSkillGrade, SKILL_GRADES, skillLevelIndex } from "@shared/grade";
+import { gradeForSkillPicking, isOlderKidGrade, SKILL_GRADES, skillLevelIndex } from "@shared/grade";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
 import { startQueueItem, type AdaptableItem } from "./dailyQueueEngine";
@@ -357,15 +357,23 @@ export class WorldEngine {
       .filter((p) => byId.get(p.skillId)?.subject === subject && treeStage(p.masteryLevel))
       .sort((a, b) => (a.lastPracticeDate ?? "").localeCompare(b.lastPracticeDate ?? ""))
       .map((p) => byId.get(p.skillId)!);
+    // Grade 5 and up: "Find something new" should open a skill not yet done today,
+    // hardest first. Older children often have no "ready" skill (earlier-grade
+    // prerequisites were never recorded), so without this the fallback below
+    // reopens the skill they just finished, every time.
+    const hardestNotDoneToday = isOlderKidGrade(child.grade)
+      ? skills
+          .filter((s) => s.subject === subject && skillLevelIndex(s.gradeLevel) <= gradeIndex && !today.has(s.id))
+          .sort(
+            (a, b) =>
+              skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel) ||
+              (a.orderInStrand ?? 0) - (b.orderInStrand ?? 0),
+          )[0]
+      : undefined;
     const skill =
       known.find((s) => !today.has(s.id)) ??
+      hardestNotDoneToday ??
       known[0] ??
-      // Nothing practiced on record either: the first skill of this place still opens.
-      (isAboveTopSkillGrade(child.grade)
-        ? skills
-            .filter((s) => s.subject === subject && skillLevelIndex(s.gradeLevel) <= gradeIndex && !today.has(s.id))
-            .sort((a, b) => skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel))[0]
-        : undefined) ??
       skills.find((s) => s.subject === subject && skillLevelIndex(s.gradeLevel) <= gradeIndex) ??
       skills.find((s) => s.subject === subject);
     return skill ? { skill, reason: "practice" } : null;
