@@ -241,3 +241,111 @@ describe("Find something new opens a different skill each time for grade 5 and u
     }
   }, 120_000);
 });
+
+import { answerPictureMode } from "../../client/src/components/v2/art/pictureMode";
+import { readChildGrade } from "../../shared/grade";
+import { generateDailyQueue } from "../../server/dailyQueueEngine";
+import { skills as skillsTable, yearEndGoals } from "../../shared/schema";
+
+describe("picture-first answers helper (review 2, G)", () => {
+  it("only a pre-reader gets pictures, and only when every option can be pictured", () => {
+    expect(answerPictureMode(["3", "7"], true)).toBe(true);
+    expect(answerPictureMode(["mop", "fish", "bed"], true)).toBe(true);
+    expect(answerPictureMode(["hat", "igloo", "sun"], true)).toBe(false);
+    expect(answerPictureMode([], true)).toBe(false);
+    expect(answerPictureMode(["3", "7"], false)).toBe(false);
+    expect(answerPictureMode(["mop", "fish", "bed"], false)).toBe(false);
+  });
+});
+
+describe("a trailing 'grade' is read too (review 2, F)", () => {
+  it("reads '3rd grade', '7th grade' and 'K grade'", () => {
+    expect(readChildGrade("3rd grade")).toBe("3");
+    expect(readChildGrade("7th grade")).toBe("ABOVE");
+    expect(readChildGrade("5 grade")).toBe("5");
+    expect(readChildGrade("K grade")).toBe("K");
+    expect(gradeForSkillPicking("7th grade")).toBe("5");
+  });
+});
+
+async function r8Family(app: any, grade: string, name = "Kid") {
+  const tag = Math.random().toString(36).slice(2);
+  const email = `r8x-${tag}@example.com`;
+  await request.agent(app).post("/api/auth/signup").send({ email, password: "password123" });
+  const [user] = await db.select().from(users).where(eq(users.email, email));
+  const pinHash = await bcrypt.hash("1234", 4);
+  const [child] = await db
+    .insert(children)
+    .values({ parentId: user.id, name, grade, username: `r8x-${tag}`, pinHash })
+    .returning();
+  await db.insert(childSettings).values({ childId: child.id });
+  const agent = request.agent(app);
+  await agent.post("/api/auth/child/login").send({ username: `r8x-${tag}`, pin: "1234" });
+  return { parentEmail: email, id: child.id, agent };
+}
+
+describe("stretch day for an older kid (review 2, C)", () => {
+  it("the stretch bonus is at the hardest grade the subject has", async () => {
+    const app = await getTestApp();
+    await seedSkills();
+    const { seedCurriculumProgressions } = await import("../../server/seedCurriculum");
+    await seedCurriculumProgressions();
+    const kid = await r8Family(app, "7");
+    const queue: any = await generateDailyQueue(kid.id, new Date().toISOString().slice(0, 10), { dayLengthOverride: "stretch" });
+    const stretch = (queue as any[]).filter((i) => i.type === "STRETCH");
+    expect(stretch.length).toBeGreaterThan(0);
+    const all = await db.select().from(skillsTable);
+    for (const item of stretch) {
+      const skill = all.find((s) => s.id === item.skillId)!;
+      const top = Math.max(...all.filter((s) => s.subject === skill.subject).map((s) => skillGradeIndex(s.gradeLevel)));
+      expect(skillGradeIndex(skill.gradeLevel), `${skill.subject} ${skill.name} grade ${skill.gradeLevel}`).toBe(top);
+    }
+  });
+});
+
+describe("parent goals for grade 6 to 8 (review 2, D)", () => {
+  it("a grade 7 child gets grade 5 lookups, and an empty goals list so the card can hide", async () => {
+    const app = await getTestApp();
+    const { seedCurriculumProgressions } = await import("../../server/seedCurriculum");
+    await seedCurriculumProgressions();
+    const kid = await r8Family(app, "7");
+    const parent = request.agent(app);
+    expect((await parent.post("/api/auth/login").send({ email: kid.parentEmail, password: "password123" })).status).toBe(200);
+    const res = await parent.get(`/api/curriculum/progression/${kid.id}`);
+    expect(res.status).toBe(200);
+    expect(res.body.grade).toBe("5");
+    // The curriculum has no year-end goals past grade 3, so the list is empty and the
+    // parent card hides itself instead of showing "Grade 7 Year-End Goals 0%".
+    expect(res.body.yearGoalProgress).toEqual([]);
+  });
+
+  it("goal progress counts the engine's mastered levels (FLUENT, TRANSFER), not MASTERED", async () => {
+    const app = await getTestApp();
+    const kid = await r8Family(app, "1");
+    const parent = request.agent(app);
+    await parent.post("/api/auth/login").send({ email: kid.parentEmail, password: "password123" });
+    const all = await db.select().from(skillsTable);
+    const required = all.filter((s) => s.subject === "MATH" && s.gradeLevel === "1").slice(0, 2).map((s) => s.id);
+    expect(required.length).toBe(2);
+    const [goal] = await db
+      .insert(yearEndGoals)
+      .values({ subject: "MATH", grade: "1", title: `Test goal ${kid.id.slice(0, 6)}`, description: "t", orderInSubject: 99, requiredSkillIds: required })
+      .returning();
+    await db.insert(childSkillProgress).values({ childId: kid.id, skillId: required[0], masteryLevel: "FLUENT" });
+    await db.insert(childSkillProgress).values({ childId: kid.id, skillId: required[1], masteryLevel: "DEVELOPING" });
+    const res = await parent.get(`/api/curriculum/progression/${kid.id}`);
+    const row = res.body.yearGoalProgress.find((g: any) => g.goalTitle === goal.title);
+    expect(row.progressPercent).toBe(50);
+    await db.delete(yearEndGoals).where(eq(yearEndGoals.id, goal.id));
+  });
+
+  it("loose grade text finds the right goals", async () => {
+    const app = await getTestApp();
+    const kid = await r8Family(app, "3rd grade");
+    const parent = request.agent(app);
+    await parent.post("/api/auth/login").send({ email: kid.parentEmail, password: "password123" });
+    const res = await parent.get(`/api/curriculum/progression/${kid.id}`);
+    expect(res.body.grade).toBe("3");
+    expect(res.body.yearGoalProgress.length).toBeGreaterThan(0);
+  });
+});

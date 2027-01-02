@@ -179,3 +179,106 @@ test("sibling race answers are picture-first for a pre-reader: dots, countables,
     await expect(page.getByTestId(`v2-assessment-option-${i}`)).toHaveAttribute("data-presentation", "default");
   }
 });
+
+// Review 2, E and G: the sibling button never covers a sign or its speaker, for both
+// kids, at phone, tablet and desktop sizes, including the big glowing look.
+async function threeSignsInCharacter(childId: string) {
+  const q = (await db.query("select id, items from daily_queues where child_id = $1", [childId])).rows[0];
+  const items = q.items as any[];
+  const base = items.find((i) => i.subject === "CHARACTER") ?? items[0];
+  const extra = [1, 2].map((n) => ({ ...base, id: `extra-${n}-${childId.slice(0, 4)}`, subject: "CHARACTER", status: "PENDING", lessonInstanceId: undefined }));
+  await db.query("update daily_queues set items = $1::json where id = $2", [JSON.stringify([...items, ...extra]), q.id]);
+}
+
+for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1280, height: 800 }]) {
+  for (const who of ["Elijah", "Micah"] as const) {
+    for (const level of ["low", "high"] as const) {
+      test(`the sibling button never covers a sign or speaker: ${who}, ${level === "high" ? "big-glowing" : "normal"}, ${viewport.width}x${viewport.height} (R8-4, R8-8)`, async ({ page, browser }) => {
+        const { parent, child } = await seedFamily(db, { name: "Elijah", faithMode: "FAITH_FORWARD", subjects: ["READING", "MATH", "CHARACTER", "SCIENCE"] });
+        const micah = await addSibling(parent.id, "Micah", "7");
+        await db.query("update child_settings set subjects_enabled = $1::json, faith_mode = 'FAITH_FORWARD' where child_id = $2", [JSON.stringify(["READING", "MATH", "CHARACTER", "SCIENCE"]), micah.id]);
+        const parentPage = await browser.newPage();
+        await loginParent(parentPage, parent);
+        await turnOn(parentPage, child.id, micah.id);
+        await parentPage.close();
+        const target = who === "Elijah" ? child : micah;
+        if (level === "high") {
+          await db.query(
+            "insert into child_adaptation_state (child_id, competition_level) values ($1, 'high') on conflict (child_id) do update set competition_level = 'high'",
+            [target.id],
+          );
+        }
+        await page.setViewportSize(viewport);
+        await openIsland(page, target);
+        await page.waitForTimeout(800);
+        await threeSignsInCharacter(target.id);
+        await page.reload();
+        await expect(page.getByTestId("v2-today-cub")).toBeVisible();
+        await page.waitForTimeout(1200);
+        const sibling = page.getByTestId("v2-sibling-button");
+        await expect(sibling).toBeVisible();
+        if (level === "high") await expect(sibling).toHaveAttribute("data-look", "big-glowing");
+
+        const steps = viewport.width < 600 ? [0, 0.25, 0.5, 0.75, 1] : [0];
+        for (const s of steps) {
+          if (viewport.width < 600) {
+            await page.getByTestId("v2-island-scene").evaluate((el, f) => el.scrollTo({ top: el.scrollHeight * f }), s);
+            await page.waitForTimeout(400);
+          }
+          const sb = (await sibling.boundingBox())!;
+          const others = await page
+            .locator('[data-testid^="v2-queue-card-"], [data-testid^="v2-area-more-"], [data-testid$="-starter"], [data-testid="v2-quiet-hill"], [data-testid="v2-challenge-flag"], [data-testid="v2-treasure-chest-button"], [data-testid="v2-stuck-button"], [data-testid="v2-break-button"]')
+            .evaluateAll((els) => els.map((el) => ({ id: el.getAttribute("data-testid"), r: el.getBoundingClientRect().toJSON() })));
+          for (const o of others) {
+            if (o.r.width === 0) continue;
+            expect(rectGap(sb, o.r), `scroll ${s}: sibling vs ${o.id}`).toBeGreaterThanOrEqual(0);
+          }
+        }
+      });
+    }
+  }
+}
+
+test("an older child with the default reading stage gets normal answer tiles, and the race has a speaker (review 2, G)", async ({ page, browser }) => {
+  const { parent, child } = await seedFamily(db, { name: "Elijah" });
+  const micah = await addSibling(parent.id, "Micah", "7"); // default reading stage: pre_reader
+  const parentPage = await browser.newPage();
+  await loginParent(parentPage, parent);
+  await turnOn(parentPage, child.id, micah.id);
+  await parentPage.close();
+
+  await openIsland(page, micah);
+  await page.getByTestId("v2-sibling-button").click();
+  await page.getByTestId("v2-sibling-race").click();
+  const question = page.getByTestId("v2-sibling-question");
+  await expect(question).toBeVisible();
+  const speaker = page.getByRole("button", { name: "Hear the question again" });
+  await expect(speaker).toBeVisible();
+  const sbox = (await speaker.boundingBox())!;
+  expect(Math.min(sbox.width, sbox.height)).toBeGreaterThanOrEqual(64);
+  const tiles = page.locator('[data-testid^="v2-assessment-option-"]:not([data-testid$="-speaker"])');
+  expect(await tiles.count()).toBeGreaterThan(1);
+  for (let i = 0; i < (await tiles.count()); i++) {
+    await expect(tiles.nth(i)).toHaveAttribute("data-presentation", "default");
+  }
+  await expect(page.getByTestId("v2-counting-objects")).toHaveCount(0);
+  const prompt = await question.innerText();
+  expect(prompt).not.toMatch(/2 \+ 2|start with/);
+});
+
+test("the pre-reader race question has a speaker button to hear it again (R8-3, review 2 G)", async ({ page, browser }) => {
+  const { parent, child } = await seedFamily(db, { name: "Elijah" });
+  const micah = await addSibling(parent.id, "Micah", "7");
+  const parentPage = await browser.newPage();
+  await loginParent(parentPage, parent);
+  await turnOn(parentPage, child.id, micah.id);
+  await parentPage.close();
+  await openIsland(page, child);
+  await page.getByTestId("v2-sibling-button").click();
+  await page.getByTestId("v2-sibling-race").click();
+  await expect(page.getByTestId("v2-sibling-question")).toBeVisible();
+  const speaker = page.getByRole("button", { name: "Hear the question again" });
+  await expect(speaker).toBeVisible();
+  const sbox = (await speaker.boundingBox())!;
+  expect(Math.min(sbox.width, sbox.height)).toBeGreaterThanOrEqual(64);
+});

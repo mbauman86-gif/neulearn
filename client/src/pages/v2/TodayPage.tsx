@@ -93,7 +93,8 @@ export default function TodayPage() {
   const [, navigate] = useLocation();
   const childId = child?.id;
   // Round 8: a light grown-up touch for grade 5 and up, and picture-first sibling
-  // answers for a pre-reader. Little ones (grade K to 4) see no change either way.
+  // answers for a pre-reader. Readers in grades K to 4 see no change; pre-readers in K to 4
+  // now get pictures in the star game too.
   // New children default to pre_reader, so grade 5 and up always see the usual tiles
   // (an older child is assumed to read; the stored setting cannot tell default from chosen).
   const olderKid = !!child && isOlderKidGrade(child.grade);

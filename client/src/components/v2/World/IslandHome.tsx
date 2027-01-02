@@ -125,7 +125,7 @@ export function IslandHome(props: IslandHomeProps) {
           type="button"
           onClick={props.onSibling}
           aria-label="Play with your brother or sister"
-          className={`absolute left-3 sm:left-4 bottom-32 z-20 transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
+          className={`absolute left-3 sm:left-[124px] bottom-32 sm:bottom-3 z-20 transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
           data-testid="v2-sibling-button"
           data-look={props.siblingLook}
         >

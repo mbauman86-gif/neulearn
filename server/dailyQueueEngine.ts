@@ -3,7 +3,7 @@ import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
 import { publicDomainStoredScripture } from "./devotionalService";
-import { isAboveTopSkillGrade, skillGradeIndex, skillLevelIndex } from "@shared/grade";
+import { isAboveTopSkillGrade, isOlderKidGrade, skillGradeIndex, skillLevelIndex } from "@shared/grade";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
 
@@ -374,14 +374,22 @@ async function selectStretchSkill(
   }
 
   // 2. The next ready skill at or below grade, not already queued.
-  for (const skill of allSkills) {
+  // Grade 5 and up: hardest first, so the stretch is never the easiest item in the set
+  // (Round 8, review 2 C).
+  const candidates =
+    isOlderKidGrade(grade)
+      ? [...allSkills].sort(
+          (a, b) => skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel) || (b.orderInStrand ?? 0) - (a.orderInStrand ?? 0),
+        )
+      : allSkills;
+  for (const skill of candidates) {
     if (!inSubject(skill) || exclude.has(skill.id)) continue;
     if (!atOrBelowGrade(skill)) continue;
     return skill;
   }
 
   // 3. Last resort: any enabled-subject skill at/below grade (even if queued).
-  for (const skill of allSkills) {
+  for (const skill of candidates) {
     if (!inSubject(skill) || !atOrBelowGrade(skill)) continue;
     return skill;
   }

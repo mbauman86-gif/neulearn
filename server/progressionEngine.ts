@@ -1,3 +1,4 @@
+import { gradeForSkillPicking } from "@shared/grade";
 import { db } from "./db";
 import { storage } from "./storage";
 import { 
@@ -290,7 +291,10 @@ export class ProgressionEngine {
     return null;
   }
   
-  async getProgressionContext(childId: string, grade: string): Promise<ProgressionContext> {
+  async getProgressionContext(childId: string, rawGrade: string): Promise<ProgressionContext> {
+    // Read the grade loosely and clamp above 5 to 5, so "7", "Grade 7" or "3rd"
+    // still find their goals and skills (Round 8, review 2 D).
+    const grade = gradeForSkillPicking(rawGrade);
     const subjects = ["MATH", "READING", "CHARACTER"];
     const currentStrands: ProgressionContext["currentStrands"] = [];
     const allReadySkills: SkillNode[] = [];
@@ -344,7 +348,8 @@ export class ProgressionEngine {
         .from(childSkillProgress)
         .where(and(
           eq(childSkillProgress.childId, childId),
-          eq(childSkillProgress.masteryLevel, "MASTERED"),
+          // The mastery engine never assigns "MASTERED"; FLUENT and TRANSFER are its mastered levels.
+          sql`${childSkillProgress.masteryLevel} IN ('FLUENT', 'TRANSFER')`,
           inArray(childSkillProgress.skillId, requiredSkillIds.length > 0 ? requiredSkillIds : ["__none__"])
         ));
       

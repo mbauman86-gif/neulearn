@@ -1,3 +1,4 @@
+import { gradeForSkillPicking } from "@shared/grade";
 /**
  * masteryCheck — separate-from-practice mastery assessment.
  *
@@ -68,7 +69,7 @@ export async function buildMasteryCheck(options: BuildMasteryCheckOptions): Prom
   if (options.templateId) {
     template = await storage.getLessonTemplateById(options.templateId);
   } else {
-    template = await storage.getLessonTemplateBySkill(options.skillName, child.grade);
+    template = await storage.getLessonTemplateBySkill(options.skillName, gradeForSkillPicking(child.grade));
   }
   if (!template) {
     throw new Error(`No lesson template available for ${options.skillName}`);

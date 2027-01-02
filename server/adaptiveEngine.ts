@@ -1,4 +1,4 @@
-import { isOlderKidGrade } from "@shared/grade";
+import { gradeForSkillPicking, isOlderKidGrade } from "@shared/grade";
 import OpenAI from "openai";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
@@ -355,7 +355,7 @@ export class AdaptiveEngine {
     if (skillId) {
       const skill = await storage.getSkillById(skillId);
       if (skill) {
-        template = await storage.getLessonTemplateBySkill(skill.name, child.grade);
+        template = await storage.getLessonTemplateBySkill(skill.name, gradeForSkillPicking(child.grade));
         targetSkillName = skill.name;
         objective = skill.description;
       }
@@ -374,14 +374,14 @@ export class AdaptiveEngine {
         const skill = await storage.getSkillById(nextSkill.id);
         if (skill) {
           objective = skill.description;
-          template = await storage.getLessonTemplateBySkill(skill.name, child.grade);
+          template = await storage.getLessonTemplateBySkill(skill.name, gradeForSkillPicking(child.grade));
         }
         console.log(`[PROGRESSION] Selected next skill: ${nextSkill.name} (mastery: ${nextSkill.masteryLevel})`);
       }
     }
     
     if (!template) {
-      const templates = await storage.getLessonTemplates(chosenSubject, child.grade);
+      const templates = await storage.getLessonTemplates(chosenSubject, gradeForSkillPicking(child.grade));
       if (templates.length > 0) {
         template = templates[Math.floor(Math.random() * templates.length)];
         if (!targetSkillName) targetSkillName = template.targetSkillName;

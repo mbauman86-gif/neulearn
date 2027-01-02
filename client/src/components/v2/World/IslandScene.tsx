@@ -5,7 +5,7 @@
  *    it. The speaker under it says its name first. A place with more than three shows two
  *    and a "more" sign that opens them all in a roomy panel.
  *  - A place with nothing waiting shows an open starter sign that opens something new there.
- *  - Tapping anywhere else in a place opens its first waiting item, or its gate.
+ *  - Tapping anywhere else in a place opens its first waiting item, or its starter sign.
  *  - Ari stands beside the first item in queue order.
  *
  * Presentational. TodayPage owns the data.
@@ -184,7 +184,7 @@ function MoreSigns({ place, x, y, size, busy, onOpen }: { place: IslandPlace; x:
 /**
  * An open starter sign for a place with nothing waiting: a picture of the place's
  * subject and a play sparkle, never a closed-looking door. Tapping it opens something
- * new there (the same gate action as before); the speaker says "Let's start in <place>"
+ * new there (the same action as the old gate); the speaker says "Let's start in <place>"
  * first, without opening it.
  */
 function StarterSign({

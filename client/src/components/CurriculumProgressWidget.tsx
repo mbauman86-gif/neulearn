@@ -125,6 +125,11 @@ export default function CurriculumProgressWidget({ childId, childName, grade }: 
 
   const hasNeedsReview = context.needsReviewSkills.length > 0;
 
+  // No goals for this grade: show nothing rather than an empty "0%" card.
+  if (context.yearGoalProgress.length === 0) return null;
+  // Grades above 5 see the grade 5 goals, labeled as grade 5 (the server clamps).
+  const goalsGrade = context.grade || grade;
+
   return (
     <Card data-testid={`card-curriculum-progress-${childId}`}>
       <Collapsible open={isExpanded} onOpenChange={setIsExpanded}>
@@ -132,7 +137,7 @@ export default function CurriculumProgressWidget({ childId, childName, grade }: 
           <div className="flex items-center justify-between gap-2">
             <CardTitle className="text-lg flex items-center gap-2">
               <Target className="w-5 h-5 text-primary" />
-              Grade {grade} Year-End Goals
+              Grade {goalsGrade} Year-End Goals
             </CardTitle>
             <CollapsibleTrigger asChild>
               <Button

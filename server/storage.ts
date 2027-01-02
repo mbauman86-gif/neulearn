@@ -1,3 +1,4 @@
+import { gradeForSkillPicking } from "@shared/grade";
 import { db } from "./db";
 import {
   users, children, childSettings, plans, tasks, quizzes, rewardState, devotionals,
@@ -1670,7 +1671,7 @@ export class DbStorage implements IStorage {
     
     const subjects = ["READING", "MATH", "SCIENCE", "CHARACTER"];
     const subjectMastery = subjects.map(subject => {
-      const subjectSkills = allSkills.filter(s => s.subject === subject && s.gradeLevel === child.grade);
+      const subjectSkills = allSkills.filter(s => s.subject === subject && s.gradeLevel === gradeForSkillPicking(child.grade));
       
       // 5-state mastery: NOT_STARTED, DEVELOPING, PROFICIENT, FLUENT, TRANSFER
       let mastered = 0, developing = 0, emerging = 0, notIntroduced = 0;
@@ -1724,7 +1725,7 @@ export class DbStorage implements IStorage {
       })
       .filter(Boolean);
     
-    const readySkills = await this.getReadyToAdvanceSkills(childId, child.grade);
+    const readySkills = await this.getReadyToAdvanceSkills(childId, gradeForSkillPicking(child.grade));
     const readyToAdvance = readySkills.slice(0, 5).map(s => s.name);
     
     return {

@@ -15,7 +15,8 @@ type ChildGrade = (typeof SKILL_GRADES)[number] | "PRE-K" | "ABOVE" | "UNKNOWN";
 
 /** Read a child's stored grade text into a known grade, Pre-K, above 5, or unknown. */
 export function readChildGrade(grade: string | null | undefined): ChildGrade {
-  const g = String(grade ?? "").trim().toLowerCase().replace(/^grade\s+/, "");
+  const g = String(grade ?? "").trim().toLowerCase().replace(/^grade\s+/, "")
+    .replace(/\s+grade$/, "");
   if (g === "k" || g === "kindergarten" || g === "kinder" || g === "0") return "K";
   if (/^(pre[\s-]?k|prek|pk|pre[\s-]?kindergarten)$/.test(g)) return "PRE-K";
   const m = g.match(/^(\d{1,2})(?:st|nd|rd|th)?$/);

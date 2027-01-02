@@ -1,3 +1,4 @@
+import { gradeForSkillPicking } from "@shared/grade";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
@@ -3398,7 +3399,7 @@ Does the child's answer meet the criteria?`
       const { progressionEngine } = await import("./progressionEngine");
       const recommendations = await progressionEngine.getNextSkillRecommendations(
         childId,
-        child.grade,
+        gradeForSkillPicking(child.grade),
         subject,
         5
       );
