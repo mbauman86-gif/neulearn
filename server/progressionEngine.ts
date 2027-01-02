@@ -318,13 +318,6 @@ export class ProgressionEngine {
           s.masteryLevel === "DEVELOPING" || s.masteryLevel === "PROFICIENT"
         ) || readySkills[0];
         
-        const totalSkills = await db.select({ count: sql<number>`count(*)` })
-          .from(skills)
-          .where(and(
-            eq(skills.subject, subject),
-            eq(skills.gradeLevel, grade)
-          ));
-        
         // Count only the skills included in this subject's and grade's denominator.
         const hideFaith = subject === "CHARACTER" && await this.hidesFaith(childId);
         const subjectSkills = (await db.select().from(skills).where(and(

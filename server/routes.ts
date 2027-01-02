@@ -1947,10 +1947,11 @@ CRITICAL REQUIREMENTS:
         return res.status(404).json({ error: "Lesson not found" });
       }
       
-      // Authorization check
+      // Authorization check. Keep the child record for the lesson visual below.
+      let viewer: Awaited<ReturnType<typeof storage.getChildById>>;
       if (req.session.userId) {
-        const child = await storage.getChildById(lesson.childId);
-        if (!child || child.parentId !== req.session.userId) {
+        viewer = await storage.getChildById(lesson.childId);
+        if (!viewer || viewer.parentId !== req.session.userId) {
           return res.status(403).json({ error: "Access denied" });
         }
       } else if (!(await canReachChild(req, lesson.childId))) {
@@ -1974,7 +1975,7 @@ CRITICAL REQUIREMENTS:
       };
       // Grade 5 and up get a subject visual on the lesson intro. Younger children
       // receive exactly the same response as before.
-      const viewer = await storage.getChildById(lesson.childId);
+      if (!req.session.userId) viewer = await storage.getChildById(lesson.childId);
       const faithMode = (await storage.getChildSettings(lesson.childId))?.faithMode ?? "FAITH_FORWARD";
       const faithAllowed = isFaithMode(faithMode);
       if (!faithAllowed && isFaithEntry(lesson)) {
