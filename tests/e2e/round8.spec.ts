@@ -71,7 +71,7 @@ test("an empty place shows an inviting open starter sign, and tapping it opens a
   await expect(starter).toBeVisible();
   const box = (await starter.boundingBox())!;
   expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(64);
-  await expect(starter).toHaveAttribute("aria-label", "Let's start in Kindness Garden");
+  await expect(starter).toHaveAttribute("aria-label", "Find something new in Kindness Garden.");
 
   await starter.click();
   await page.waitForURL(/\/v2\/child\/lesson\//);

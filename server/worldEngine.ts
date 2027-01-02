@@ -1,5 +1,5 @@
 import { isFaithMode } from "@shared/quietHill";
-import { gradeForSkillPicking, SKILL_GRADES } from "@shared/grade";
+import { gradeForSkillPicking, isAboveTopSkillGrade, SKILL_GRADES, skillLevelIndex } from "@shared/grade";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
 import { startQueueItem, type AdaptableItem } from "./dailyQueueEngine";
@@ -361,7 +361,12 @@ export class WorldEngine {
       known.find((s) => !today.has(s.id)) ??
       known[0] ??
       // Nothing practiced on record either: the first skill of this place still opens.
-      skills.find((s) => s.subject === subject && SKILL_GRADES.indexOf(s.gradeLevel as (typeof SKILL_GRADES)[number]) <= gradeIndex) ??
+      (isAboveTopSkillGrade(child.grade)
+        ? skills
+            .filter((s) => s.subject === subject && skillLevelIndex(s.gradeLevel) <= gradeIndex && !today.has(s.id))
+            .sort((a, b) => skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel))[0]
+        : undefined) ??
+      skills.find((s) => s.subject === subject && skillLevelIndex(s.gradeLevel) <= gradeIndex) ??
       skills.find((s) => s.subject === subject);
     return skill ? { skill, reason: "practice" } : null;
   }

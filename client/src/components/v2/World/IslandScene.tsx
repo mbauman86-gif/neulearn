@@ -4,7 +4,7 @@
  *  - Every waiting queue item is a round picture sign standing in its place. A tap opens
  *    it. The speaker under it says its name first. A place with more than three shows two
  *    and a "more" sign that opens them all in a roomy panel.
- *  - A place with nothing waiting shows a glowing gate that opens something new there.
+ *  - A place with nothing waiting shows an open starter sign that opens something new there.
  *  - Tapping anywhere else in a place opens its first waiting item, or its gate.
  *  - Ari stands beside the first item in queue order.
  *
@@ -39,6 +39,8 @@ export interface IslandPlace {
   readonly name: string;
   readonly growth: PlaceGrowth;
   readonly items: ReadonlyArray<IslandItem>;
+  /** Round 8: something in this place was finished today, so its starter sign says "Find something new". */
+  readonly finishedToday?: boolean;
 }
 
 export interface Homecoming {
@@ -186,38 +188,41 @@ function MoreSigns({ place, x, y, size, busy, onOpen }: { place: IslandPlace; x:
  * first, without opening it.
  */
 function StarterSign({
-  place, x, y, size, busy, opening, onOpen, onHear,
+  place, x, y, size, busy, opening, glow, onOpen, onHear,
 }: {
-  place: IslandPlace; x: number; y: number; size: number; busy: boolean; opening: boolean;
+  place: IslandPlace; x: number; y: number; size: number; busy: boolean; opening: boolean; glow: boolean;
   onOpen: () => void; onHear: () => void;
 }) {
+  const line = place.finishedToday ? `Find something new in ${place.name}.` : `Let's start in ${place.name}.`;
   return (
     <div
       className="absolute"
       style={{ left: x - size / 2, top: y - size / 2, width: size, height: size + SPEAKER - OVERLAP }}
     >
       <span className="absolute left-1/2 -translate-x-1/2 w-3 rounded-full bg-kp-bark" style={{ top: size - 8, height: SPEAKER }} aria-hidden />
-      <span className="absolute -inset-3 rounded-full bg-kp-sun-light animate-kp-glow" style={{ height: size + 24 }} aria-hidden />
+      {(opening || glow) && (
+        <span className="absolute -inset-3 rounded-full bg-kp-sun-light animate-kp-glow" style={{ height: size + 24 }} aria-hidden />
+      )}
       <button
         type="button"
         onClick={onOpen}
         disabled={busy}
         aria-busy={opening}
-        aria-label={`Let's start in ${place.name}`}
+        aria-label={line}
         className="relative block w-full rounded-full bg-kp-cream border-[6px] border-kp-sun-deep shadow-lg transition-transform active:translate-y-1"
         style={{ height: size, padding: size * 0.1 }}
         data-testid={`v2-area-more-${place.subject.toLowerCase()}`}
       >
         <Picture name={skillPicture(undefined, place.subject)} />
         <svg viewBox="-12 -12 24 24" className="absolute -top-2 -right-2" style={{ width: size * 0.34 }} aria-hidden>
-          <circle r="11" fill={KP.berry} />
-          <path d="M0 -8 Q1.4 -1.4 8 0 Q1.4 1.4 0 8 Q-1.4 1.4 -8 0 Q-1.4 -1.4 0 -8Z" fill={KP.cream} />
+          <circle r="11" fill={KP.leaf} stroke="white" strokeWidth="1.5" />
+          <path d="M-3.5 -6 L6.5 0 L-3.5 6 Z" fill={KP.cream} />
         </svg>
       </button>
       <button
         type="button"
         onClick={onHear}
-        aria-label={`Hear: Let's start in ${place.name}`}
+        aria-label={`Hear: ${line}`}
         className="absolute left-1/2 -translate-x-1/2 rounded-full bg-kp-ocean-deep text-white border-b-4 border-kp-ink/40 flex items-center justify-center shadow active:translate-y-0.5"
         style={{ top: size - OVERLAP, width: SPEAKER, height: SPEAKER }}
         data-testid={`v2-area-more-${place.subject.toLowerCase()}-speaker`}
@@ -452,7 +457,8 @@ export function IslandScene(props: IslandSceneProps) {
                     y={signY + 6}
                     size={signSize}
                     busy={busy}
-                    opening={opening === place.subject || highlight === "gates"}
+                    opening={opening === place.subject}
+                    glow={highlight === "gates"}
                     onOpen={() => onOpenGate(place.subject)}
                     onHear={() => onHearGate(place.subject)}
                   />

@@ -3,7 +3,7 @@ import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
 import { publicDomainStoredScripture } from "./devotionalService";
-import { skillGradeIndex } from "@shared/grade";
+import { isAboveTopSkillGrade, skillGradeIndex, skillLevelIndex } from "@shared/grade";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
 
@@ -208,7 +208,7 @@ async function selectCoreSkills(
 
     // Allow skills from current grade or earlier (for prerequisite chains). Grades
     // above 5 (no curriculum that high) are clamped to 5 by skillGradeIndex.
-    if (skillGradeIndex(skill.gradeLevel) > childGradeIndex) continue;
+    if (skillLevelIndex(skill.gradeLevel) > childGradeIndex) continue;
 
     const skillProgress = progressMap.get(skill.id);
     const masteryLevel = skillProgress?.masteryLevel || "NOT_STARTED";
@@ -238,6 +238,13 @@ async function selectCoreSkills(
   //    sorts earlier alphabetically (CHARACTER < MATH < READING).
   const developing = readySkills.filter(s => s.progress?.masteryLevel === "DEVELOPING");
   const notStarted = readySkills.filter(s => !s.progress || s.progress.masteryLevel === "NOT_STARTED");
+
+  // Round 8: a child above grade 5 starts at the hardest content each subject has, not at
+  // the first skill in strand order (which could be grade K). Stable, so strand order
+  // still decides between skills of the same grade. Grades K to 5 keep their order.
+  if (isAboveTopSkillGrade(grade)) {
+    notStarted.sort((a, b) => skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel));
+  }
 
   const selected: Skill[] = [];
   const subjectCounts: Record<string, number> = {};
@@ -356,7 +363,7 @@ async function selectStretchSkill(
   const allSkills = await storage.getAllSkills();
   const progress = await storage.getChildSkillProgress(childId);
   const childGradeIndex = skillGradeIndex(grade);
-  const atOrBelowGrade = (s: Skill) => skillGradeIndex(s.gradeLevel) <= childGradeIndex;
+  const atOrBelowGrade = (s: Skill) => skillLevelIndex(s.gradeLevel) <= childGradeIndex;
   const inSubject = (s: Skill) => subjects.includes(s.subject);
 
   // 1. A skill the child has already practiced, not already on today's queue.

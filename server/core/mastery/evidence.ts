@@ -1,3 +1,4 @@
+import { gradeForSkillPicking } from "@shared/grade";
 import { asc, eq } from "drizzle-orm";
 import { db } from "../../db";
 import { storage } from "../../storage";
@@ -227,7 +228,7 @@ async function entriesFor(childId: string) {
   };
   for (const s of allSkills) {
     const worked = progressBy.has(s.id) || historyBy.has(s.id);
-    const offered = s.gradeLevel === child.grade && subjects.has(s.subject) && byKey.get(skillKey(s.name))?.id === s.id;
+    const offered = s.gradeLevel === gradeForSkillPicking(child.grade) && subjects.has(s.subject) && byKey.get(skillKey(s.name))?.id === s.id;
     if (worked || offered) add(s.id, s.name, s.subject, s);
   }
   for (const [id, lesson] of Array.from(unlinked)) add(id, lesson.targetSkillName, lesson.subject);

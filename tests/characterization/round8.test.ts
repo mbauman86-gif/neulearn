@@ -132,3 +132,63 @@ describe("the older kid's island (real routes, real database)", () => {
     expect(imp.body.child.readingStage).toBe("fluent_for_grade");
   });
 });
+
+import { skills } from "../../shared/schema";
+import { startLine, HOME_HELP } from "../../client/src/lib/childCopy";
+
+describe("grade text is read loosely, and Pre-K or unknown never becomes an older kid", () => {
+  it("reads kindergarten, ordinals and 'Grade N'", () => {
+    expect(gradeForSkillPicking("k")).toBe("K");
+    expect(gradeForSkillPicking("Kindergarten")).toBe("K");
+    expect(gradeForSkillPicking("3RD")).toBe("3");
+    expect(gradeForSkillPicking("Grade 3")).toBe("3");
+    expect(gradeForSkillPicking("7th")).toBe("5");
+  });
+  it("sends Pre-K and unknown grades to K, without the older-kid touch", () => {
+    for (const grade of ["PRE-K", "Pre-K", "", "something"]) {
+      expect(gradeForSkillPicking(grade)).toBe("K");
+      expect(isOlderKidGrade(grade)).toBe(false);
+    }
+    expect(isOlderKidGrade("Grade 6")).toBe(true);
+  });
+});
+
+describe("starter sign words", () => {
+  it("a finished place says find something new, and Help no longer mentions a gate", () => {
+    expect(startLine("Number Hills")).toBe("Let's start in Number Hills.");
+    expect(startLine("Number Hills", true)).toBe("Find something new in Number Hills.");
+    expect(HOME_HELP.join(" ")).not.toMatch(/gate/i);
+  });
+});
+
+describe("a child above grade 5 gets work at the hardest level each subject has (R8-5)", () => {
+  it("grade 7 daily set uses the top grade of each subject, and grade 2 stays at or below grade 2", async () => {
+    const app = await getTestApp();
+    await seedSkills();
+    const pinHash = await bcrypt.hash("1234", 4);
+    const all = await db.select().from(skills);
+    const levelOf = new Map(all.map((s) => [s.id, s.gradeLevel]));
+    const order = ["K", "1", "2", "3", "4", "5"];
+    const topOf = (subject: string) => Math.max(...all.filter((s) => s.subject === subject).map((s) => order.indexOf(s.gradeLevel)));
+    async function queueFor(grade: string) {
+      const tag = Math.random().toString(36).slice(2);
+      const email = `r8-lvl-${tag}@example.com`;
+      await request.agent(app).post("/api/auth/signup").send({ email, password: "password123" });
+      const [user] = await db.select().from(users).where(eq(users.email, email));
+      const [child] = await db.insert(children).values({ parentId: user.id, name: "Kid", grade, username: `r8-lvl-${tag}`, pinHash }).returning();
+      await db.insert(childSettings).values({ childId: child.id });
+      const agent = request.agent(app);
+      await agent.post("/api/auth/child/login").send({ username: `r8-lvl-${tag}`, pin: "1234" });
+      return (await agent.get(`/api/daily-queue/${child.id}`)).body.items as Array<{ skillId: string; subject: string; type: string }>;
+    }
+    const older = await queueFor("7");
+    expect(older.length).toBeGreaterThan(0);
+    for (const item of older.filter((i) => i.type !== "DEVOTIONAL")) {
+      expect(order.indexOf(levelOf.get(item.skillId)!), `${item.subject} skill grade`).toBe(topOf(item.subject));
+    }
+    const younger = await queueFor("2");
+    for (const item of younger.filter((i) => i.type !== "DEVOTIONAL")) {
+      expect(order.indexOf(levelOf.get(item.skillId)!)).toBeLessThanOrEqual(order.indexOf("2"));
+    }
+  });
+});

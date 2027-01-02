@@ -61,7 +61,7 @@ const Glow = ({ show }: { show: boolean }) =>
 function CompassBadge() {
   return (
     <span
-      className="shrink-0 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-kp-sand border-b-4 border-kp-sand-deep shadow-md flex items-center justify-center"
+      className="shrink-0 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-kp-cream/70 border-2 border-dashed border-kp-sand-deep flex items-center justify-center"
       aria-hidden
       data-testid="v2-explorer-detail"
     >

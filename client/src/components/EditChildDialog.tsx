@@ -51,7 +51,7 @@ interface EditChildDialogProps {
 
 const editChildFormSchema = z.object({
   name: z.string().min(1, "Name is required"),
-  grade: z.enum(["K", "1", "2", "3", "4", "5"]),
+  grade: z.enum(["K", "1", "2", "3", "4", "5", "6", "7", "8"]),
   username: z.string().min(3, "Username must be at least 3 characters"),
   pin: z.string().optional().refine((val) => !val || /^\d{4}$/.test(val), {
     message: "PIN must be 4 digits",
@@ -302,6 +302,9 @@ export function EditChildDialog({
                         <SelectItem value="3">3rd Grade</SelectItem>
                         <SelectItem value="4">4th Grade</SelectItem>
                         <SelectItem value="5">5th Grade</SelectItem>
+                        <SelectItem value="6">6th Grade</SelectItem>
+                        <SelectItem value="7">7th Grade</SelectItem>
+                        <SelectItem value="8">8th Grade</SelectItem>
                       </SelectContent>
                     </Select>
                     <FormMessage />

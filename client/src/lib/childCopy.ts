@@ -59,7 +59,7 @@ export const HOME_ALL_DONE = "You did everything we picked for today. You can re
 export const HOME_HELP = [
   "This is your island.",
   "Tap a round picture to play. Tap the little speaker to hear what it is.",
-  "Tap a glowing gate to find something new.",
+  "Tap a picture with a play button to start something new.",
   "Your treasures are in the chest.",
 ] as const;
 export const HOME_HELP_CHALLENGE = "The flag is a game to beat your best.";
@@ -72,7 +72,8 @@ export const EFFECTS_OFF = "Sounds are quiet.";
 
 export const signLine = (title: string, isStretch: boolean) => (isStretch ? `${title}. A bonus one!` : `${title}.`);
 /** Round 8: an inviting open starter sign replaces the closed-looking gate. */
-export const startLine = (placeName: string) => `Let's start in ${placeName}.`;
+export const startLine = (placeName: string, finishedToday = false) =>
+  finishedToday ? `Find something new in ${placeName}.` : `Let's start in ${placeName}.`;
 export const invitationLine = (placeName: string) => `${placeName} has something new. Want to peek?`;
 export const homecomingLine = (placeName: string, treeGrew: boolean) =>
   treeGrew ? `Look! ${placeName} is growing, and so are you.` : `Look! ${placeName} has a new flower.`;

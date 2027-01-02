@@ -94,8 +94,10 @@ export default function TodayPage() {
   const childId = child?.id;
   // Round 8: a light grown-up touch for grade 5 and up, and picture-first sibling
   // answers for a pre-reader. Little ones (grade K to 4) see no change either way.
+  // New children default to pre_reader, so grade 5 and up always see the usual tiles
+  // (an older child is assumed to read; the stored setting cannot tell default from chosen).
   const olderKid = !!child && isOlderKidGrade(child.grade);
-  const preReader = !!child && child.readingStage === "pre_reader";
+  const preReader = !!child && child.readingStage === "pre_reader" && !olderKid;
   const queryClient = useQueryClient();
   const { speak, speakSequence, isTalking } = useNarration();
 
@@ -182,14 +184,16 @@ export default function TodayPage() {
 
   const places = useMemo<IslandPlace[]>(() => {
     const itemsIn = (subject: PlaceSubject) => waiting.filter((i) => i.section !== "devotional" && i.subject === subject);
+    const finishedIn = (subject: PlaceSubject) =>
+      (queue?.items ?? []).some((i) => i.subject === subject && i.type !== "DEVOTIONAL" && i.status === "COMPLETED");
     if (world) {
       return world.places.map((p) => ({
-        subject: p.subject, name: p.name, growth: { flowerSizes: p.flowerSizes, trees: p.trees }, items: itemsIn(p.subject),
+        subject: p.subject, name: p.name, growth: { flowerSizes: p.flowerSizes, trees: p.trees }, items: itemsIn(p.subject), finishedToday: finishedIn(p.subject),
       }));
     }
     // The world did not load: draw the places the queue knows about, without growth.
     const known = PLACE_SUBJECTS.filter((s) => (queue?.items ?? []).some((i) => i.subject === s));
-    return known.map((subject) => ({ subject, name: PLACES[subject].name, growth: { flowerSizes: [], trees: [] }, items: itemsIn(subject) }));
+    return known.map((subject) => ({ subject, name: PLACES[subject].name, growth: { flowerSizes: [], trees: [] }, items: itemsIn(subject), finishedToday: finishedIn(subject) }));
   }, [world, queue, waiting]);
 
   const devotional = waiting.find((i) => i.section === "devotional") ?? null;
@@ -209,7 +213,7 @@ export default function TodayPage() {
       setHomecoming(home);
       lines.push(homecomingLine(PLACES[cameFrom].name, home.grownSkillIds.size > 0));
     } else {
-      lines.push(todayGreeting(new Date().getHours(), child.name, olderKid));
+      lines.push(todayGreeting(new Date().getHours(), child.name, olderKid && !!first));
     }
     if (world) saveGrowth(childId, snapshotOf(world));
 
@@ -325,8 +329,10 @@ export default function TodayPage() {
     });
   };
 
+  const gateLineFor = (subject: PlaceSubject) =>
+    startLine(PLACES[subject].name, (queue?.items ?? []).some((i) => i.subject === subject && i.type !== "DEVOTIONAL" && i.status === "COMPLETED"));
   const openGate = (subject: PlaceSubject) => {
-    setLine(startLine(PLACES[subject].name));
+    setLine(gateLineFor(subject));
     void openLesson(subject, subject, async () => {
       const res = await apiRequest("POST", `/api/daily-queue/${queue.id}/areas/${subject}/next`);
       const next = (await res.json()) as { lessonInstanceId: string; queueId: string; itemId: string };
@@ -404,11 +410,11 @@ export default function TodayPage() {
         onOpenItem: openItem,
         onHearItem: (item) => void say([signLine(item.title, item.section === "stretch")], undefined, "replay"),
         onOpenGate: openGate,
-        onHearGate: (subject) => void say([startLine(PLACES[subject].name)], undefined, "replay"),
+        onHearGate: (subject) => void say([gateLineFor(subject)], undefined, "replay"),
         onQuietHill: () => setOverlay("quiet-hill"),
         onSeeAll: () => void say([HOME_HOW_TO]),
       }}
-      line={line || todayGreeting(new Date().getHours(), child.name, olderKid)}
+      line={line || todayGreeting(new Date().getHours(), child.name, olderKid && !!first)}
       isTalking={isTalking}
       effectsMuted={muted}
       flag={effects?.flag ?? "hidden"}
