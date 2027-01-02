@@ -14,6 +14,7 @@ import { BuddyApprovalSection } from "@/components/BuddyApprovalSection";
 import JourneyPreviewCard from "@/components/JourneyPreviewCard";
 import AdaptationCard from "@/components/AdaptationCard";
 import SiblingChallengesCard from "@/components/SiblingChallengesCard";
+import KidSessionsCard from "@/components/KidSessionsCard";
 import CurriculumProgressWidget from "@/components/CurriculumProgressWidget";
 import { useAuth } from "@/lib/useAuth";
 import type { Child, RewardState, ChildSettings, AvatarTraits } from "@shared/schema";
@@ -111,6 +112,18 @@ export default function HomePage() {
           <div className="grid md:grid-cols-2 gap-6">
             {children.map((child) => (
               <SkillEvidenceCard key={child.id} childId={child.id} childName={child.name} />
+            ))}
+          </div>
+        </div>
+      )}
+
+      {children.length > 0 && (
+        <div className="mb-8" data-testid="kid-sessions-section">
+          <h2 className="text-2xl font-semibold mb-2">Sessions</h2>
+          <p className="text-muted-foreground mb-4">How often each child has spent time playing in NeuLearn.</p>
+          <div className="grid md:grid-cols-2 gap-6">
+            {children.map((child) => (
+              <KidSessionsCard key={child.id} childId={child.id} childName={child.name} />
             ))}
           </div>
         </div>
