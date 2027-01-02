@@ -1,3 +1,15 @@
+/**
+ * NL-17 accuracy: digraph banks saved before this change ask "Which word starts with the
+ * sh sound", but some answers carry the digraph at the end (fish, lunch), and ck never
+ * starts a word. Ask which word has the sound instead. Answers are unchanged.
+ */
+export function fixDigraphPrompt(prompt: string): string {
+  const m = prompt.match(/^Which word starts with the (sh|ch|th|wh|ck) sound(.*)$/);
+  if (!m) return prompt;
+  if (m[1] === "ck") return `Which word has the c k spelling, which says k${m[2]}`;
+  return `Which word has the ${m[1]} sound${m[2]}`;
+}
+
 import { gradeForSkillPicking } from "@shared/grade";
 /**
  * masteryCheck — separate-from-practice mastery assessment.
@@ -87,7 +99,7 @@ export async function buildMasteryCheck(options: BuildMasteryCheckOptions): Prom
   const assessment: LessonInstanceAssessment = {
     questions: picked.map((q: AssessmentQuestion, i: number) => ({
       questionId: q.questionId ?? `mastery-${i}`,
-      prompt: q.prompt,
+      prompt: fixDigraphPrompt(q.prompt),
       type: q.type,
       options: q.options,
       correctAnswer: q.correctAnswer,

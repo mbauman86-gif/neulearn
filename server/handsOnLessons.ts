@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { db } from "./db";
 import { storage } from "./storage";
 import { lessonInstances, type LessonInstance } from "@shared/schema";
-import { handsOnQuestionsFor, isHandsOn } from "@shared/handsOn";
+import { handsOnQuestionsFor, newHandsOnQuestionsFor, isHandsOn } from "@shared/handsOn";
 import { questionOptions } from "@shared/answerMatch";
 import { isMiddleSchoolSkillName } from "@shared/middleSchoolCurriculum";
 
@@ -45,7 +45,11 @@ export async function withHandsOn(lesson: LessonInstance): Promise<LessonInstanc
 
   const count = await handsOnCountFor(lesson.childId);
   const setIndex = lesson.createdAt ? Math.floor(lesson.createdAt.getTime() / 86_400_000) + lesson.id.charCodeAt(0) : 0;
-  const extra = handsOnQuestionsFor(lesson.subject, setIndex, count) as unknown as Q[];
+  // NL-17: alternate lessons bring in a new activity type (tens and ones, sound match,
+  // pattern finisher), so hands-on play varies from lesson to lesson.
+  const fresh = setIndex % 2 === 1 ? (newHandsOnQuestionsFor(lesson.subject, Math.floor(setIndex / 2), 1) as unknown as Q[]) : [];
+  const classic = handsOnQuestionsFor(lesson.subject, setIndex, Math.max(0, count - fresh.length)) as unknown as Q[];
+  const extra = [...fresh, ...classic];
   if (extra.length === 0) return lesson;
   const assessment = { ...(lesson.assessment ?? { questions: [] }), questions: [...questions, ...extra] };
   await db.update(lessonInstances).set({ assessment }).where(eq(lessonInstances.id, lesson.id));

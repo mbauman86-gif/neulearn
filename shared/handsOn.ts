@@ -14,7 +14,7 @@ import { nounForCount as pluralWord, withArticle } from "./grammar";
  *   match:  the id of the picture put in the listening basket
  */
 
-export type HandsOnKind = "basket" | "sort" | "match";
+export type HandsOnKind = "basket" | "sort" | "match" | "tens" | "sound" | "pattern";
 
 export interface HandsOnItem {
   id: string;
@@ -40,7 +40,13 @@ export interface HandsOnGroup {
 export type HandsOnActivity =
   | { kind: "basket"; object: string; target: number; available: number; parts?: number[] }
   | { kind: "sort"; items: HandsOnItem[]; groups: HandsOnGroup[] }
-  | { kind: "match"; word: string; items: HandsOnItem[]; answerId: string };
+  | { kind: "match"; word: string; items: HandsOnItem[]; answerId: string }
+  // NL-17: build a number with tens sticks and ones cubes. Answer code "tens,ones".
+  | { kind: "tens"; target: number; tensAvailable: number; onesAvailable: number }
+  // NL-17: tap or drag the picture that starts with the spoken sound.
+  | { kind: "sound"; letter: string; sound: string; items: HandsOnItem[]; answerId: string }
+  // NL-17: a repeating picture pattern with one missing; pick the picture that comes next.
+  | { kind: "pattern"; sequence: string[]; items: HandsOnItem[]; answerId: string };
 
 export interface HandsOnQuestionLike {
   questionId: string;
@@ -54,6 +60,8 @@ export const isHandsOn = (q: { activity?: unknown }): boolean => !!q.activity;
 /** The answer code that is right for this activity. */
 export function handsOnCorrectAnswer(a: HandsOnActivity): string {
   if (a.kind === "basket") return String(a.target);
+  if (a.kind === "tens") return `${Math.floor(a.target / 10)},${a.target % 10}`;
+  if (a.kind === "sound" || a.kind === "pattern") return a.answerId;
   if (a.kind === "match") return a.answerId;
   return a.items
     .map((it) => `${it.id}:${it.group ?? ""}`)
@@ -72,6 +80,13 @@ function parseSort(code: string): Map<string, string> {
 
 export function handsOnAnswerMatches(a: HandsOnActivity, childAnswer: string): boolean {
   const given = String(childAnswer ?? "").trim();
+  if (a.kind === "tens") {
+    // Any grouping with the right total is right, for example 14 as 1 ten and 4 ones.
+    const m = given.match(/^(\d{1,2}),(\d{1,2})$/);
+    if (!m) return false;
+    return Number(m[1]) * 10 + Number(m[2]) === a.target;
+  }
+  if (a.kind === "sound" || a.kind === "pattern") return given === a.answerId;
   if (a.kind === "basket") {
     const n = Number(given);
     return Number.isInteger(n) && n === a.target;
@@ -84,6 +99,17 @@ export function handsOnAnswerMatches(a: HandsOnActivity, childAnswer: string): b
 /** A parent's plain description of a hands-on answer code. */
 export function describeHandsOnAnswer(a: HandsOnActivity, code: string): string {
   const given = String(code ?? "").trim();
+  if (a.kind === "tens") {
+    const m = given.match(/^(\d{1,2}),(\d{1,2})$/);
+    if (!m) return given || "nothing";
+    const t = Number(m[1]);
+    const o = Number(m[2]);
+    return `${t} ${t === 1 ? "ten" : "tens"} and ${o} ${o === 1 ? "one" : "ones"} (${t * 10 + o})`;
+  }
+  if (a.kind === "sound" || a.kind === "pattern") {
+    const item = a.items.find((it) => it.id === given);
+    return item ? `the ${item.label} picture` : given;
+  }
   if (a.kind === "basket") {
     const n = Number(given);
     if (!Number.isInteger(n)) return given;
@@ -278,21 +304,137 @@ export function handsOnQuestionsFor(subject: string, setIndex: number, count: nu
   return pool.slice(0, Math.max(0, count)).map((q, i) => ({ ...withAnswer(q), questionId: `${q.questionId}-${i + 1}` }));
 }
 
+
+// ---------------------------------------------------------------- NL-17 new activity types
+
+type HQ = HandsOnQuestionLike & { type: "choice"; hint: string; activity: HandsOnActivity };
+
+export function tensPrompt(target: number): string {
+  return `Make ${target}. Drag tens sticks and ones cubes onto the mats.`;
+}
+
+function tensQuestion(id: string, target: number): HQ {
+  const activity: HandsOnActivity = {
+    kind: "tens",
+    target,
+    tensAvailable: Math.min(4, Math.floor(target / 10) + 1),
+    onesAvailable: 9,
+  };
+  return {
+    questionId: id,
+    prompt: tensPrompt(target),
+    type: "choice",
+    correctAnswer: handsOnCorrectAnswer(activity),
+    hint: `A tens stick is 10. Count the tens first, then the ones, to make ${target}.`,
+    activity,
+  };
+}
+
+const TENS_TARGETS = [12, 23, 14, 31, 25, 16, 32, 21, 13, 24, 35, 11];
+
+const SOUND_SETS: Array<{ letter: string; sound: string; answer: string; others: string[] }> = [
+  { letter: "S", sound: "sss", answer: "sun", others: ["ball", "map"] },
+  { letter: "B", sound: "buh", answer: "ball", others: ["fish", "hat"] },
+  { letter: "M", sound: "mmm", answer: "map", others: ["sun", "duck"] },
+  { letter: "F", sound: "fff", answer: "fish", others: ["cat", "bed"] },
+  { letter: "D", sound: "duh", answer: "duck", others: ["star", "cup"] },
+  { letter: "H", sound: "huh", answer: "hat", others: ["mop", "bus"] },
+  { letter: "C", sound: "kuh", answer: "cup", others: ["dog", "tree"] },
+  { letter: "T", sound: "tuh", answer: "tree", others: ["pig", "ball"] },
+  { letter: "P", sound: "puh", answer: "pig", others: ["sun", "flower"] },
+  { letter: "S", sound: "sss", answer: "star", others: ["bed", "apple"] },
+  { letter: "F", sound: "fff", answer: "flower", others: ["map", "cat"] },
+  { letter: "B", sound: "buh", answer: "bus", others: ["hat", "duck"] },
+];
+
+export function soundPrompt(letter: string, sound: string): string {
+  return `Listen: ${sound}. Tap the picture that starts with ${sound}, the sound of ${letter}.`;
+}
+
+function soundQuestion(id: string, n: number): HQ {
+  const set = SOUND_SETS[n % SOUND_SETS.length];
+  const pics = [set.answer, ...set.others];
+  const shift = n % pics.length;
+  const ordered = [...pics.slice(shift), ...pics.slice(0, shift)];
+  const items = ordered.map((p, i) => ({ id: `s${i + 1}`, picture: p, label: p }));
+  const answerId = items.find((it) => it.picture === set.answer)!.id;
+  return {
+    questionId: id,
+    prompt: soundPrompt(set.letter, set.sound),
+    type: "choice",
+    correctAnswer: answerId,
+    hint: `Say each picture's name slowly. Which one starts with ${set.sound}?`,
+    activity: { kind: "sound", letter: set.letter, sound: set.sound, items, answerId },
+  };
+}
+
+const PATTERNS: Array<{ sequence: string[]; choices: string[]; answer: string }> = [
+  { sequence: ["apple", "star", "apple", "star", "apple"], choices: ["star", "apple", "duck"], answer: "star" },
+  { sequence: ["sun", "sun", "bed"], choices: ["sun", "bed", "star"], answer: "sun" },
+  { sequence: ["fish", "duck", "fish", "duck"], choices: ["duck", "fish", "ball"], answer: "fish" },
+  { sequence: ["heart", "flower", "heart", "flower", "heart"], choices: ["heart", "flower", "star"], answer: "flower" },
+  { sequence: ["ball", "ball", "cat", "ball", "ball"], choices: ["ball", "cat", "sun"], answer: "cat" },
+  { sequence: ["tree", "rock", "tree", "rock"], choices: ["rock", "tree", "seed"], answer: "tree" },
+  { sequence: ["bus", "bus", "hat", "bus", "bus"], choices: ["hat", "bus", "cup"], answer: "hat" },
+  { sequence: ["dog", "cat", "dog", "cat", "dog"], choices: ["dog", "cat", "pig"], answer: "cat" },
+  { sequence: ["star", "star", "heart"], choices: ["heart", "star", "sun"], answer: "star" },
+];
+
+export const PATTERN_PROMPT = "Look at the pattern. What comes next? Drag it into the empty spot.";
+
+function patternQuestion(id: string, n: number): HQ {
+  const p = PATTERNS[n % PATTERNS.length];
+  const shift = n % p.choices.length;
+  const ordered = [...p.choices.slice(shift), ...p.choices.slice(0, shift)];
+  const items = ordered.map((c, i) => ({ id: `c${i + 1}`, picture: c, label: c }));
+  const answerId = items.find((it) => it.picture === p.answer)!.id;
+  const said = p.sequence.join(", ");
+  return {
+    questionId: id,
+    prompt: PATTERN_PROMPT,
+    type: "choice",
+    correctAnswer: answerId,
+    hint: `The pattern goes ${said}. What comes next to keep it going?`,
+    activity: { kind: "pattern", sequence: p.sequence, items, answerId },
+  };
+}
+
+/**
+ * NL-17: new hands-on types mixed into lessons, rotating by set so repeats stay fresh.
+ * Math: build-a-number with tens and ones, and a pattern finisher.
+ * Reading: sound match (tap the picture that starts with the sound), and a pattern finisher.
+ * Other subjects: a pattern finisher.
+ */
+export function newHandsOnQuestionsFor(subject: string, setIndex: number, count: number): HQ[] {
+  const n = Math.max(0, Math.trunc(setIndex) || 0);
+  let pool: HQ[];
+  if (subject === "MATH") pool = [tensQuestion("hands-tens", TENS_TARGETS[n % TENS_TARGETS.length]), patternQuestion("hands-pattern", n)];
+  else if (subject === "READING") pool = [soundQuestion("hands-sound", n), patternQuestion("hands-pattern", n + 1)];
+  else pool = [patternQuestion("hands-pattern", n + 2)];
+  return pool.slice(0, Math.max(0, count)).map((q, i) => ({ ...q, questionId: `${q.questionId}-${i + 1}` }));
+}
+
 export const MATCH_DISPLAY_PROMPT = "Listen and find it";
 
 /** The spoken prompt for a hands-on activity, including lessons saved before the grammar fix. */
 export function handsOnSpokenPrompt(a: HandsOnActivity, fallback: string): string {
   if (a.kind === "basket") return basketQuestion("", a.target, a.object, a.parts).prompt;
   if (a.kind === "match") return `Listen: ${a.word}. Drag the ${a.word} picture into the listening basket.`;
+  if (a.kind === "tens") return tensPrompt(a.target);
+  if (a.kind === "sound") return soundPrompt(a.letter, a.sound);
+  if (a.kind === "pattern") return PATTERN_PROMPT;
   return fallback;
 }
 
 export function handsOnDisplayPrompt(a: HandsOnActivity, fallback: string): string {
-  return a.kind === "match" ? MATCH_DISPLAY_PROMPT : handsOnSpokenPrompt(a, fallback);
+  if (a.kind === "match") return MATCH_DISPLAY_PROMPT;
+  if (a.kind === "sound") return `Listen: ${a.sound}`;
+  return handsOnSpokenPrompt(a, fallback);
 }
 
 export function handsOnHint(a: HandsOnActivity, fallback?: string): string | undefined {
   if (a.kind === "match") return `Listen again: ${a.word}. Which picture is ${withArticle(a.word)}?`;
+  if (a.kind === "sound") return `Listen again: ${a.sound}. Which picture starts with ${a.sound}?`;
   return fallback;
 }
 
@@ -309,7 +451,7 @@ export function withHandsOnWording<T extends { prompt: string; hint?: string; ac
 export function handsOnItemNames(): string[] {
   const names = new Set<string>(HANDS_ON_BASKET_OBJECTS);
   for (const q of [...SORTS, ...SOUND_SORTS, ...MATCHES]) {
-    if (q.activity.kind !== "basket") for (const it of q.activity.items) names.add(it.label);
+    if (q.activity.kind !== "basket" && q.activity.kind !== "tens") for (const it of q.activity.items) names.add(it.label);
   }
   return Array.from(names);
 }

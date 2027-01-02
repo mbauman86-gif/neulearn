@@ -71,7 +71,7 @@ function BasketArt({ className = "" }: { className?: string }) {
 
 const oneOf = (lines: ReadonlyArray<string>) => lines[Math.floor(Math.random() * lines.length)];
 
-export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, paused = false }: HandsOnQuestionProps) {
+export function ClassicHandsOnQuestion({ question, lead, onSubmit, onTogether, missed, paused = false }: HandsOnQuestionProps) {
   const activity = question.activity;
   const spokenPrompt = handsOnSpokenPrompt(activity, question.prompt);
   const displayPrompt = handsOnDisplayPrompt(activity, question.prompt);
@@ -82,7 +82,9 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
   const items: HandsOnItem[] =
     activity.kind === "basket"
       ? Array.from({ length: activity.available }, (_, i) => ({ id: "b" + i, picture: activity.object, label: activity.object }))
-      : activity.items;
+      : "items" in activity
+        ? activity.items
+        : [];
   const basketIds = activity.kind === "sort" ? activity.groups.map((g) => g.id) : ["basket"];
 
   const [place, setPlace] = useState<Record<string, string>>({});
@@ -431,3 +433,12 @@ export function HandsOnQuestion({ question, lead, onSubmit, onTogether, missed, 
 }
 
 export { handsOnCorrectAnswer };
+
+import { NewHandsOnQuestion } from "./NewHandsOnQuestion";
+
+/** Picks the classic drag activities or one of the NL-17 activities. */
+export function HandsOnQuestion(props: HandsOnQuestionProps) {
+  const kind = props.question.activity.kind;
+  if (kind === "tens" || kind === "sound" || kind === "pattern") return <NewHandsOnQuestion {...props} />;
+  return <ClassicHandsOnQuestion {...props} />;
+}

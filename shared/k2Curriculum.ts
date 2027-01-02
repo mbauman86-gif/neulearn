@@ -163,9 +163,9 @@ function countPool(skill: string, level: K2Level, mode: "howMany" | "next" | "be
     const o = OBJECTS[(i + lv) % OBJECTS.length];
     if (mode === "howMany") {
       const max = [5, 10, 20][lv];
-      const n = 1 + ((i * 2 + lv * 3 + 1) % max);
+      const n = 1 + ((i + lv * 3) % max);
       return mathQ(skill, level, i, {
-        prompt: `How many ${noun(o, n)} are there?`,
+        prompt: Math.floor(i / max) % 2 === 1 ? `Count the ${noun(o, n)}. How many?` : `How many ${noun(o, n)} are there?`,
         check: { kind: "value", n },
         hint: `Touch each ${o} once as you count: 1, 2, 3.`,
         countables: { object: o, groups: [n] },
@@ -174,8 +174,9 @@ function countPool(skill: string, level: K2Level, mode: "howMany" | "next" | "be
     if (mode === "write") {
       const max = [5, 10, 20][lv];
       const n = (i + lv * 3) % (max + 1);
+      const alt = Math.floor(i / (max + 1)) % 2 === 1;
       return mathQ(skill, level, i, {
-        prompt: `Which number is ${n}?`,
+        prompt: alt ? `Find the number ${n}.` : `Which number is ${n}?`,
         check: { kind: "value", n },
         hint: `Count up from 0 until you reach ${n}.`,
       });
@@ -302,8 +303,8 @@ function unknownAddendPool(skill: string, level: K2Level): K2Question[] {
 function commutativePool(skill: string, level: K2Level): K2Question[] {
   const lv = L(level);
   return Array.from({ length: CANDIDATES }, (_, i) => {
-    const a = 1 + ((i + lv) % [4, 8, 12][lv]);
-    const b = 1 + ((i * 2 + 1) % [4, 8, 9][lv]);
+    const a = 1 + ((i + lv) % [5, 9, 12][lv]);
+    const b = 1 + ((Math.floor(i / 2) + 1 + lv) % [4, 8, 9][lv]);
     if (i % 3 === 2) {
       return mathQ(skill, level, i, {
         prompt: `${a} + ${b} = ${b} + what?`,
@@ -408,7 +409,15 @@ function shapePool(skill: string, level: K2Level, analyze: boolean): K2Question[
   const lv = L(level);
   const names = lv === 0 ? ["circle", "triangle", "square"] : lv === 1 ? ["circle", "triangle", "square", "rectangle"] : ["circle", "triangle", "square", "rectangle", "hexagon"];
   return Array.from({ length: CANDIDATES }, (_, i) => {
-    if (!analyze && i % 3 === 2) {
+    if (!analyze && lv === 0 && i % 3 === 2 && i >= 9) {
+      const shape = names[i % names.length];
+      return mathQ(skill, level, i, {
+        prompt: `How many sides does a ${shape} have?`,
+        check: { kind: "sides", shape },
+        hint: SHAPE_SIDES[shape] === 0 ? `A circle is round all the way around.` : `Trace around a ${shape} and count each straight side.`,
+      });
+    }
+    if (i % 3 === 2) {
       const shape = names[(i + lv) % names.length];
       const corners = SHAPE_SIDES[shape];
       return mathQ(skill, level, i, {
@@ -449,11 +458,20 @@ const POSITIONS: Array<[string, string]> = [
   ["in front of", "The bus is in front of the house."],
   ["inside", "The fish is inside the bowl."],
 ];
+const POSITIONS_2: Record<string, string> = {
+  "on top of": "The bird is on top of the rock.",
+  under: "The puppy is under the table.",
+  "next to": "The cup is next to the book.",
+  behind: "The cat is behind the box.",
+  "in front of": "The dog is in front of the tree.",
+  inside: "The apple is inside the basket.",
+};
 
 function positionPool(skill: string, level: K2Level): K2Question[] {
   const lv = L(level);
   return Array.from({ length: CANDIDATES }, (_, i) => {
-    const [word, scene] = POSITIONS[(i + lv * 2) % POSITIONS.length];
+    const [word, scene0] = POSITIONS[(i + lv * 2) % POSITIONS.length];
+    const scene = Math.floor((i + lv * 2) / POSITIONS.length) % 2 === 1 ? POSITIONS_2[word] : scene0;
     const others = POSITIONS.map(([w]) => w).filter((w) => w !== word);
     const options = rotate([word, ...rotate(others, i + lv).slice(0, lv === 0 ? 1 : 2)], i % 3);
     return {
@@ -484,9 +502,9 @@ function arrayPool(skill: string, level: K2Level): K2Question[] {
   const lv = L(level);
   return Array.from({ length: CANDIDATES }, (_, i) => {
     const rows = 2 + ((i + lv) % [2, 3, 4][lv]);
-    const cols = 2 + ((i * 2 + lv) % [3, 4, 5][lv]);
+    const cols = 2 + ((Math.floor(i / [2, 3, 4][lv]) + lv) % [3, 4, 5][lv]);
     return mathQ(skill, level, i, {
-      prompt: `There are ${rows} rows with ${cols} in each row. How many are there?`,
+      prompt: Math.floor(i / ([2, 3, 4][lv] * [3, 4, 5][lv])) % 2 === 1 ? `Count by ${cols}s: there are ${rows} groups of ${cols}. How many in all?` : `There are ${rows} rows with ${cols} in each row. How many are there?`,
       check: { kind: "array", rows, cols },
       hint: `Count by ${cols}s, ${rows} times.`,
     });
@@ -514,8 +532,8 @@ function twoStepPool(skill: string, level: K2Level): K2Question[] {
 function lengthPool(skill: string, level: K2Level, diff: boolean): K2Question[] {
   const lv = L(level);
   return Array.from({ length: CANDIDATES }, (_, i) => {
-    let a = 2 + ((i * 2 + lv) % [6, 10, 30][lv]);
-    let b = 1 + ((i * 3 + 1) % [6, 10, 30][lv]);
+    let a = 2 + ((i + lv) % [6, 10, 30][lv]);
+    let b = 1 + ((Math.floor(i / 3) * 2 + i + 1) % [6, 10, 30][lv]);
     if (a === b) b += 1;
     if (diff) {
       return mathQ(skill, level, i, {
@@ -546,7 +564,7 @@ function lengthPool(skill: string, level: K2Level, diff: boolean): K2Question[] 
 function measureUnitsPool(skill: string, level: K2Level): K2Question[] {
   const lv = L(level);
   return Array.from({ length: CANDIDATES }, (_, i) => {
-    const n = 2 + ((i * 2 + lv) % [5, 8, 12][lv]);
+    const n = 2 + ((i + lv) % [5, 8, 12][lv]);
     const o = ["paper clip", "cube", "block"][i % 3];
     return mathQ(skill, level, i, {
       prompt: `A pencil is as long as ${n} ${o}s. How many ${o}s long is the pencil?`,
@@ -689,7 +707,7 @@ function letterSoundPool(skill: string, level: K2Level): K2Question[] {
         hint: `${letter.toUpperCase()} says ${sounds[letter]}. Say each picture's name and listen to the start.`,
       };
     }
-    const letter = letters[(i * 2 + lv) % letters.length];
+    const letter = letters[(i + lv) % letters.length];
     const others = letters.filter((l) => l !== letter);
     return {
       questionId: `k2-${hash(skill).toString(36)}-${level}-${i + 1}`,

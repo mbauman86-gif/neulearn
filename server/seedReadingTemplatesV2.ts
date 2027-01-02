@@ -54,7 +54,12 @@ function digraphTemplate(args: {
 
   const buildItem = (word: string, i: number, bank: string): AssessmentQuestion => ({
     questionId: `${digraph}-${bank}-${i}`,
-    prompt: `Which word starts with the ${digraph} sound (${pronunciation})?`,
+    // NL-17 accuracy: many of these words have the digraph at the end (fish, lunch),
+    // and ck never starts a word, so ask which word HAS the sound or spelling.
+    prompt:
+      digraph === "ck"
+        ? `Which word has the c k spelling, which says k (${pronunciation})?`
+        : `Which word has the ${digraph} sound (${pronunciation})?`,
     type: "choice",
     // For a real K student we'd render audio + image options. The text options here are
     // a safe fallback the karaoke read-along can voice. Always include the correct word

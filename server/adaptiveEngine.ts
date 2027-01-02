@@ -1132,7 +1132,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
       // faithIntegration is ALWAYS populated; the UI decides whether to auto-display or
       // surface only via the opt-in Faith Lens button (per faithMode).
       faithIntegration: isValuesOnly ? {} : {
-        scripture: "Proverbs 2:6, For the Lord gives wisdom; from his mouth come knowledge and understanding.",
+        scripture: "Proverbs 2:6, For the LORD giveth wisdom: out of his mouth cometh knowledge and understanding.",
         tieIn: isValuesOnly
           ? "Growing in patience, honesty, and perseverance is part of becoming who you're meant to be. Thinkers across history, including Jesus, taught that character grows one faithful choice at a time."
           : "Learning is one of the gifts God gives us. Every time we learn something new, we're using a gift He placed in us.",
