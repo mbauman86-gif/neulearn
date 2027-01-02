@@ -248,4 +248,36 @@ describe("grades 6 to 8 in the database", () => {
     for (const id of seen.values) expect(faithIds.has(id)).toBe(false);
     expect([...seen.faith].some((id) => faithIds.has(id))).toBe(true);
   });
+
+  it("Values Only: lessons without a skill, and the parent progression views, never use faith skills", async () => {
+    const all = await db.select().from(skills);
+    const faithSkills = all.filter((s) => isFaithOnlySkill(s) && s.gradeLevel === "7");
+    expect(faithSkills.length).toBe(1);
+    const faithIds = new Set(all.filter((s) => isFaithOnlySkill(s)).map((s) => s.id));
+    const faithNames = all.filter((s) => isFaithOnlySkill(s)).map((s) => s.name);
+    for (const mode of ["VALUES_ONLY", "FAITH_FORWARD"]) {
+      const kid = await family("7", mode);
+      // Put the faith skill into review, the first place lesson picking looks.
+      await db.insert(childSkillProgress).values({ childId: kid.id, skillId: faithSkills[0].id, masteryLevel: "DEVELOPING", needsReinforcement: true });
+      const parent = request.agent(app);
+      await parent.post("/api/auth/login").send({ email: kid.email, password: "password123" });
+      const prog = await parent.get("/api/curriculum/progression/" + kid.id);
+      expect(prog.status).toBe(200);
+      const recs = await parent.get("/api/curriculum/next-skills/" + kid.id).catch(() => null);
+      const shown = JSON.stringify(prog.body) + (recs && recs.status === 200 ? JSON.stringify(recs.body) : "");
+      const reviewIds = (prog.body.needsReviewSkills ?? []).map((s: any) => s.id);
+      if (mode === "VALUES_ONLY") {
+        for (const id of reviewIds) expect(faithIds.has(id)).toBe(false);
+        for (const name of faithNames) expect(shown.includes(name), name).toBe(false);
+      } else {
+        expect(reviewIds.some((id: string) => faithIds.has(id))).toBe(true);
+      }
+      for (let n = 0; n < 4; n++) {
+        const gen = await kid.agent.post("/api/adaptive/lessons/generate").send({ childId: kid.id, subject: "CHARACTER" });
+        expect(gen.status).toBe(200);
+        const text = JSON.stringify(gen.body);
+        if (mode === "VALUES_ONLY") for (const name of faithNames) expect(text.includes(name), name).toBe(false);
+      }
+    }
+  });
 });

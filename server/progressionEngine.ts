@@ -1,4 +1,5 @@
 import { gradeForSkillPicking, startsAtOwnMiddleGrade } from "@shared/grade";
+import { isFaithOnlySkill } from "@shared/middleSchoolCurriculum";
 import { db } from "./db";
 import { storage } from "./storage";
 import { 
@@ -119,6 +120,12 @@ export class ProgressionEngine {
     }));
   }
   
+  /** Faith skills (grades 6 to 8) are hidden when the child's faith mode is VALUES_ONLY (NL-11). */
+  async hidesFaith(childId: string): Promise<boolean> {
+    const settings = await storage.getChildSettings(childId);
+    return settings?.faithMode === "VALUES_ONLY";
+  }
+
   async getChildMasteryLevels(childId: string): Promise<Map<string, string>> {
     const progress = await db.select().from(childSkillProgress)
       .where(eq(childSkillProgress.childId, childId));
@@ -146,7 +153,8 @@ export class ProgressionEngine {
     subject: string, 
     grade: string
   ): Promise<SkillNode[]> {
-    const allSkills = await this.getSkillsForSubjectAndGrade(subject, grade);
+    const subjectSkills = await this.getSkillsForSubjectAndGrade(subject, grade);
+    const allSkills = (await this.hidesFaith(childId)) ? subjectSkills.filter((s) => !isFaithOnlySkill(s)) : subjectSkills;
     const masteryLevels = await this.getChildMasteryLevels(childId);
     
     const readySkills: SkillNode[] = [];
@@ -184,7 +192,8 @@ export class ProgressionEngine {
       masteryMap.set(p.skillId, p.masteryLevel);
     }
     
-    return skillRecords.map(s => ({
+    const visibleRecords = (await this.hidesFaith(childId)) ? skillRecords.filter((s) => !isFaithOnlySkill(s)) : skillRecords;
+    return visibleRecords.map(s => ({
       id: s.id,
       name: s.name,
       subject: s.subject,

@@ -4,7 +4,7 @@ import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
 import { publicDomainStoredScripture } from "./devotionalService";
-import { isAboveTopSkillGrade, isOlderKidGrade, skillGradeIndex, skillLevelIndex, startsAtOwnMiddleGrade } from "@shared/grade";
+import { gradeForSkillPicking, isAboveTopSkillGrade, isOlderKidGrade, skillGradeIndex, skillLevelIndex, startsAtOwnMiddleGrade } from "@shared/grade";
 import { isFaithOnlySkill } from "@shared/middleSchoolCurriculum";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
@@ -257,7 +257,8 @@ async function selectCoreSkills(
   // Round 8: a child above grade 5 starts at the hardest content each subject has, not at
   // the first skill in strand order (which could be grade K). Stable, so strand order
   // still decides between skills of the same grade. Grades K to 5 keep their order.
-  if (isAboveTopSkillGrade(grade) || isOlderKidGrade(grade)) {
+  // Grades 6 to 8 join the above-grade-8 children here; grade 5 keeps its old order.
+  if (isAboveTopSkillGrade(grade) || startsAtOwnMiddleGrade(grade, gradeForSkillPicking(grade))) {
     notStarted.sort((a, b) => skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel));
   }
 
