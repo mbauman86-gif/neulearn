@@ -13,6 +13,18 @@ export async function solveHandsOn(page: Page, q: any) {
   } else if (a.kind === "sort") {
     for (const it of a.items) await tap(it.id, it.group);
     await page.getByTestId("hands-done").click();
+  } else if (a.kind === "tens") {
+    for (let i = 0; i < Math.floor(a.target / 10); i++) {
+      await page.getByTestId("hands-ten-piece").click();
+      await page.getByTestId("hands-tens-mats").click();
+    }
+    for (let i = 0; i < a.target % 10; i++) {
+      await page.getByTestId("hands-one-piece").click();
+      await page.getByTestId("hands-tens-mats").click();
+    }
+    await page.getByTestId("hands-done").click();
+  } else if (a.kind === "sound" || a.kind === "pattern") {
+    await page.getByTestId("hands-item-" + a.answerId).click();
   } else {
     await tap(a.answerId, "basket");
   }
