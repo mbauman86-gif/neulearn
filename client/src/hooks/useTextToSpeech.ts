@@ -139,7 +139,14 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
         })
           .then(async (res) => {
             if (!res.ok) throw new Error(`audio ${res.status}`);
-            const body = (await res.json()) as AudioCachePayload;
+            const body = (await res.json()) as AudioCachePayload | { fallback: string };
+            // Paid AI voice is off and the passage is not cached: the server returns a
+            // fallback marker with no audio. Speak with the browser voice exactly once
+            // (no throw, so the catch-fallback does not also fire).
+            if (!("audio" in body) || !body.audio) {
+              speakWithBrowser();
+              return;
+            }
             const blob = new Blob([Uint8Array.from(atob(body.audio), (c) => c.charCodeAt(0))], {
               type: body.audioType,
             });

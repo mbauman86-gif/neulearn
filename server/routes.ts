@@ -51,6 +51,16 @@ const openaiDirect = new OpenAI({
   apiKey: process.env.OPENAI_API_KEY,
 });
 
+// Paid AI voice (OpenAI TTS) is intentionally disabled in preview and dev, where
+// OPENAI_API_KEY is unset or a placeholder (e.g. "preview-...-key"). Only a real key
+// (sk-...) enables paid synthesis. When it is off, audio endpoints must not call the
+// provider: they return a graceful browser-voice fallback instead of a 500 that would
+// also leak the provider's error message and the placeholder key.
+function aiVoiceEnabled(): boolean {
+  const key = process.env.OPENAI_API_KEY;
+  return !!key && key.startsWith("sk-") && key.length > 20;
+}
+
 const PgStore = connectPgSimple(session);
 
 // Extend express-session types
@@ -2995,7 +3005,12 @@ Does the child's answer meet the criteria?`
       if (!fullScript.trim()) {
         return res.status(400).json({ error: "No content to read" });
       }
-      
+
+      // Paid AI voice off: do not call the provider. The client falls back to browser voice.
+      if (!aiVoiceEnabled()) {
+        return res.json({ fallback: "browser" });
+      }
+
       // Generate TTS using OpenAI with a friendly voice
       const mp3Response = await openaiDirect.audio.speech.create({
         model: "tts-1",
@@ -3013,10 +3028,10 @@ Does the child's answer meet the criteria?`
       res.send(buffer);
     } catch (error: any) {
       console.error("Error generating lesson audio:", error);
-      res.status(500).json({ error: error.message || "Failed to generate audio" });
+      res.status(503).json({ error: "Audio is temporarily unavailable." });
     }
   });
-  
+
   // ----- Karaoke audio cache helpers -----
   // Hash that uniquely identifies a synthesized passage. Same text + voice + speed = same
   // hash = cache hit. Without this cache every read-along play burns an OpenAI round-trip;
@@ -3048,6 +3063,12 @@ Does the child's answer meet the criteria?`
         duration: cached.durationMs ? cached.durationMs / 1000 : 0,
         cached: true,
       };
+    }
+
+    // Cache miss. If paid AI voice is disabled/placeholder, do NOT call the provider;
+    // signal the caller to fall back to the browser voice.
+    if (!aiVoiceEnabled()) {
+      return { fallback: true as const };
     }
 
     // Cache miss, synthesize.
@@ -3160,12 +3181,14 @@ Does the child's answer meet the criteria?`
 
       let synthesized = 0;
       let alreadyCached = 0;
+      let skippedNoVoice = 0;
       const errors: Array<{ text: string; message: string }> = [];
 
       for (const text of texts) {
         try {
           const result = await synthesizeAndCache(text);
-          if (result.cached) alreadyCached++;
+          if ("fallback" in result) skippedNoVoice++;
+          else if (result.cached) alreadyCached++;
           else synthesized++;
         } catch (err: any) {
           errors.push({ text: text.slice(0, 60), message: err?.message ?? String(err) });
@@ -3176,6 +3199,7 @@ Does the child's answer meet the criteria?`
         totalTexts: texts.length,
         synthesized,
         alreadyCached,
+        skippedNoVoice,
         errors,
       });
     } catch (error: any) {
@@ -3198,6 +3222,12 @@ Does the child's answer meet the criteria?`
         return res.status(413).json({ error: "Text too long (max 4000 chars)" });
       }
       const result = await synthesizeAndCache(text, { voice, speed });
+      if ("fallback" in result) {
+        // Paid AI voice is off and this passage is not cached. Tell the client to use the
+        // browser voice. A cached clip would have been served above; privacy grants and
+        // Values Only filtering are unchanged.
+        return res.json({ fallback: "browser" });
+      }
       await grantClipToSessionFamily(req, result.cacheId);
       res.json({
         id: result.cacheId,
@@ -3208,8 +3238,10 @@ Does the child's answer meet the criteria?`
         cached: result.cached,
       });
     } catch (error: any) {
+      // Never surface the provider's error text (it can include the API key). Log server
+      // side; the client falls back to the browser voice on a non-ok response.
       console.error("Error in /api/audio-cache:", error);
-      res.status(500).json({ error: error.message || "Failed to synthesize audio" });
+      res.status(503).json({ error: "Audio is temporarily unavailable." });
     }
   });
 
@@ -3381,6 +3413,9 @@ Does the child's answer meet the criteria?`
       }
 
       const result = await synthesizeAndCache(text);
+      if ("fallback" in result) {
+        return res.json({ fallback: "browser" });
+      }
       await grantClipToSessionFamily(req, result.cacheId);
       res.json({
         audio: result.audioBase64,
@@ -3390,7 +3425,7 @@ Does the child's answer meet the criteria?`
       });
     } catch (error: any) {
       console.error("Error generating audio with timestamps:", error);
-      res.status(500).json({ error: error.message || "Failed to generate audio" });
+      res.status(503).json({ error: "Audio is temporarily unavailable." });
     }
   });
   
