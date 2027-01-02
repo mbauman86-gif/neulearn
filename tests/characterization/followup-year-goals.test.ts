@@ -1,3 +1,4 @@
+import { KID_GOAL_NAMES, kidGoalName } from "../../shared/kidGoalNames";
 import { describe, it, expect, beforeAll } from "vitest";
 import request from "supertest";
 import bcrypt from "bcrypt";
@@ -110,5 +111,19 @@ describe("follow-up: year-end goals on the parent summary", () => {
     // Values Only counts 3 skills; the faith child counts all 4.
     expect(vRow.skillsRemaining).toBe(3);
     expect(fRow.skillsRemaining).toBe(4);
+  });
+  it("every seeded goal has a short, distinct kid-friendly name", async () => {
+    const all = await db.select().from(yearEndGoals);
+    for (const grade of ["K", "1", "2", "3", "4", "5", "6", "7", "8"]) {
+      const seeded = all.filter((g) => g.grade === grade && g.title !== "Grow in faith" && g.title !== "Mixed goal for denominator test");
+      const shown = seeded.map((g) => kidGoalName(g.title));
+      for (const g of seeded) expect(KID_GOAL_NAMES[g.title], g.grade + " " + g.title).toBeTruthy();
+      expect(new Set(shown).size).toBe(shown.length);
+      for (const name of shown) {
+        expect(name.length).toBeLessThanOrEqual(40);
+        expect(name).not.toMatch(/emergent|fluently|_/i);
+      }
+    }
+    expect(kidGoalName("Count to 100 fluently")).toBe("Count to 100");
   });
 });

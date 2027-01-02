@@ -4,6 +4,7 @@ import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { skillHref } from "@/components/SkillEvidenceCard";
 import type { SkillList } from "@shared/skillEvidence";
+import { kidGoalName } from "@shared/kidGoalNames";
 
 type Play = {
   chosen: { line: string };
@@ -69,8 +70,8 @@ export default function ParentChildSummary({ childId, childName }: { childId: st
                   <dd>
                     <ul className="space-y-0.5">
                       {(showAllGoals ? goalList : goalList.slice(0, GOALS_SHOWN)).map((g, i) => (
-                        <li key={g.goalTitle + i} className="truncate" title={g.goalTitle}>
-                          {g.goalTitle}: {Math.round(g.progressPercent)}%
+                        <li key={g.goalTitle + i}>
+                          <span className="min-w-0 break-words" title={g.goalTitle}>{kidGoalName(g.goalTitle)}: <span className="whitespace-nowrap tabular-nums">{Math.round(g.progressPercent)}%</span></span>
                         </li>
                       ))}
                     </ul>
