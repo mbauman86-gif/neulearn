@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
-import { openDb, seedFamily, seedLesson, loginChild } from "./helpers";
+import { openDb, seedFamily, seedLesson, loginChild, loginParent } from "./helpers";
 
 async function recordSpeech(page: Page) {
   await page.addInitScript(() => {
@@ -125,7 +125,7 @@ test("NL-16 older lesson browser voice respects denied audio and handles service
     await page.route(url, (route) => route.fulfill({ status: 404, contentType: "application/json", body: JSON.stringify({ error: "This audio is not available." }) }));
     await page.evaluate(() => { (window as any).__spoken = []; });
     await page.getByTestId("button-read-play").first().click();
-    await expect(page.getByText("Couldn't load the audio. Please try again!")).toBeVisible();
+    await expect(page.getByText("Couldn't load the audio. Please try again!", { exact: true })).toBeVisible();
     expect(await spoken(page)).toEqual([]);
 
     await page.unroute(url);
@@ -136,6 +136,64 @@ test("NL-16 older lesson browser voice respects denied audio and handles service
     // Moving to the next step stops the older screen's browser narration.
     await page.getByTestId("button-next-step").first().click();
     await expect.poll(() => page.evaluate(() => window.speechSynthesis.speaking)).toBe(false);
+  } finally {
+    await db.end();
+  }
+});
+
+test("NL-16 Values Only legacy voice removes faith wording on server and client fallback", async ({ page }) => {
+  test.setTimeout(60_000);
+  page.setDefaultTimeout(10_000);
+  const db = await openDb();
+  try {
+    const { parent, child } = await seedFamily(db, { faithMode: "VALUES_ONLY" });
+    const lesson = await seedLesson(db, child.id, { status: "READY" });
+    const text = "God made the garden. Count five green apples.";
+    await db.query("update lesson_instances set teach_phase = $1::json where id = $2", [JSON.stringify({
+      conceptExplanation: text,
+      workedExample: { problem: "God loves children. Look at three red flowers.", steps: [], answer: "There are three red flowers." },
+    }), lesson]);
+    await recordSpeech(page);
+    await loginParent(page, parent);
+    expect((await page.request.post("/api/parent/impersonate/" + child.id)).status()).toBe(200);
+
+    const full = await page.request.post("/api/adaptive/lessons/" + lesson + "/audio", { data: { stepType: "full" } });
+    expect(full.status()).toBe(200);
+    const fullBody = await full.json();
+    expect(fullBody.fallback).toBe("browser");
+    expect(fullBody.text).toContain("Count five green apples.");
+    expect(fullBody.text).not.toMatch(/God/);
+
+    const timed = await page.request.post("/api/adaptive/lessons/" + lesson + "/audio-with-timestamps", {
+      data: { text: "Count five green apples." },
+    });
+    expect(await timed.json()).toMatchObject({ fallback: "browser", text: "Count five green apples." });
+    await page.request.post("/api/parent/impersonation/stop");
+
+    await loginChild(page, child);
+    await page.route("**/api/adaptive/lessons/" + lesson + "/audio**", async (route) => {
+      await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Audio is temporarily unavailable." }) });
+    });
+    // Return the unfiltered lesson to the browser to prove the client itself also filters speech.
+    await page.route("**/api/adaptive/lessons/" + lesson, async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      const target = body.lesson ?? body;
+      if (target && typeof target === "object") {
+        target.teachPhase = {
+          conceptExplanation: text,
+          workedExample: { problem: "God loves children. Look at three red flowers.", steps: [], answer: "There are three red flowers." },
+        };
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.goto("/child/lesson/" + lesson);
+    await expect(page.getByTestId("button-read-play")).toBeVisible();
+    await page.evaluate(() => { (window as any).__spoken = []; });
+    await page.getByTestId("button-read-play").click();
+    await expect.poll(async () => (await spoken(page)).map((s) => s.text)).toEqual(["Count five green apples."]);
+    await page.getByTestId("button-read-stop").click();
   } finally {
     await db.end();
   }

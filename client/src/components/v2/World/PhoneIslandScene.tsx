@@ -51,6 +51,8 @@ interface Cell {
   y: number;
   width: number;
   height: number;
+  /** Very small phones with many choices: the place name sits beside the controls. */
+  inlineLabel?: number;
 }
 interface Row {
   cells: Cell[];
@@ -118,6 +120,45 @@ function arrange(place: IslandPlace, width: number, target: number, mode: Mode, 
       const cost = (96 - s) * 1.2 + (mode === "below" ? 0 : mode === "right" ? 7 : 12);
       return { slots, width: w, height: h, size: s, cost };
     }
+  }
+  return null;
+}
+
+/** Last layout for a small phone where every place has several choices. Each place is
+ * one row: its first picture, that picture's speaker, a button that opens all its choices,
+ * and the place name beside them. Every choice remains reachable in the place's panel. */
+function buildInlinePlan(places: ReadonlyArray<IslandPlace>, W: number, H: number) {
+  const side = 10;
+  const top = 8;
+  const bottom = 8;
+  const rowGap = 2;
+  const beachMin = 66;
+  const fullW = W - side * 2;
+  const n = places.length;
+  const available = H - top - bottom - beachMin - Math.max(0, n - 1) * rowGap;
+  for (const target of [96, 88, 84, 80, 76, 72, 68, 64]) {
+    if (n * (target + 4) > available) continue;
+    const cells: Cell[] = [];
+    for (const place of places) {
+      const labelW = 112;
+      const controlW = fullW - labelW - 8;
+      const arr = arrange(place, controlW, target, "right", true);
+      if (!arr) break;
+      cells.push({ place, arr, x: side, y: 0, width: fullW, height: target + 4, inlineLabel: labelW });
+    }
+    if (cells.length !== n) continue;
+    const rowsH = cells.reduce((sum, c) => sum + c.height, 0);
+    const spare = Math.max(0, available - rowsH);
+    const beach = beachMin + Math.min(spare * 0.35, 30);
+    const add = n ? Math.max(0, available - rowsH - (beach - beachMin)) / n : 0;
+    let y = top;
+    for (const c of cells) {
+      c.y = y;
+      c.height += add;
+      y += c.height + rowGap;
+    }
+    const beachY = y - (n ? rowGap : 0);
+    return { cells, beachY, beach: H - bottom - beachY, totalH: H, labelH: 22, compact: true };
   }
   return null;
 }
@@ -203,6 +244,10 @@ function buildPlan(places: ReadonlyArray<IslandPlace>, W: number, H: number) {
   if (!best) {
     const fallback = attempt(true);
     best = fallback.best;
+    if (!best) {
+      const inline = buildInlinePlan(places, W, H);
+      if (inline) return inline;
+    }
     if (!smallest || (fallback.smallest && fallback.smallest.height < smallest.height)) smallest = fallback.smallest;
   }
   const plan = best ?? smallest ?? { rows: [], height: 0, cost: 0 };
@@ -362,14 +407,16 @@ export function PhoneIslandScene(props: IslandSceneProps & { onDesktopWidth?: ()
   const allPlace = places.find((p) => p.subject === allOpen);
   const busy = opening !== null;
 
-  const contentY = (c: Cell) => Math.max(5, (c.height - plan.labelH - 4 - c.arr.height) / 2 + 2);
+  const contentY = (c: Cell) => c.inlineLabel
+    ? (c.height - c.arr.height) / 2
+    : Math.max(5, (c.height - plan.labelH - 4 - c.arr.height) / 2 + 2);
 
   // Ari stands beside the first choice when there is room for him without moving
   // any control. Otherwise he stands on the beach beside Quiet Hill.
   const firstCell = places.find((p) => p.items.some((i) => i.id === ariItemId));
   const ariCell = firstCell ? plan.cells.find((c) => c.place.subject === firstCell.subject) : undefined;
   let ari: { x: number; y: number; size: number } | null = null;
-  if (ariCell) {
+  if (ariCell && !ariCell.inlineLabel) {
     const leftRoom = (ariCell.width - ariCell.arr.width) / 2;
     const a = Math.min(96, ariCell.arr.height, leftRoom - 8);
     if (a >= 72) {
@@ -380,7 +427,9 @@ export function PhoneIslandScene(props: IslandSceneProps & { onDesktopWidth?: ()
       };
     }
   }
-  const shiftX = (c: Cell) => (c.width - c.arr.width) / 2;
+  const shiftX = (c: Cell) => c.inlineLabel
+    ? 6 + Math.max(0, (c.width - c.inlineLabel - 14 - c.arr.width) / 2)
+    : (c.width - c.arr.width) / 2;
 
   const beachH = Math.max(64, plan.beach);
   const hillScale = Math.min(beachH / 136, 1, (W * 0.48) / 180);
@@ -514,12 +563,21 @@ export function PhoneIslandScene(props: IslandSceneProps & { onDesktopWidth?: ()
                 className="absolute inset-0 rounded-[40px]"
                 data-testid={`v2-area-${key}`}
               >
+                {c.inlineLabel ? (
+                  <span
+                    className="absolute right-0 top-1/2 -translate-y-1/2 rounded-2xl bg-kp-bark-light px-1.5 py-0.5 text-center font-kp font-extrabold text-kp-ink shadow-md"
+                    style={{ width: c.inlineLabel, fontSize: 20, lineHeight: "23px" }}
+                  >
+                    {place.name}
+                  </span>
+                ) : (
                 <span
                   className="absolute left-1/2 -translate-x-1/2 bottom-1 whitespace-nowrap rounded-2xl bg-kp-bark-light px-2.5 font-kp font-extrabold text-kp-ink shadow-md"
                   style={{ fontSize: font, lineHeight: `${plan.labelH}px` }}
                 >
                   {place.name}
                 </span>
+                )}
               </button>
               {c.arr.slots.map((slot, i) => {
                 const g = slot.group;

@@ -3426,7 +3426,7 @@ Does the child's answer meet the criteria?`
 
       const result = await synthesizeAndCache(text);
       if ("fallback" in result) {
-        return res.json({ fallback: "browser" });
+        return res.json({ fallback: "browser", text: (await storage.getChildSettings(lesson.childId))?.faithMode === "VALUES_ONLY" ? removeFaithSentences(text) : text });
       }
       await grantClipToSessionFamily(req, result.cacheId);
       res.json({

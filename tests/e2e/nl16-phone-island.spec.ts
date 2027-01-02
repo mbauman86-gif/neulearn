@@ -119,6 +119,21 @@ for (const view of ["child", "parent"] as const) {
         await expect(page.getByTestId("v2-place-all-panel").locator("[data-item-id]")).toHaveCount(5);
         await page.getByTestId("v2-place-all-close").click();
 
+        // Every place is busy, including the smallest parent view.
+        await setQueue([5, 5, 5, 5]);
+        await expectWholeIsland(page, label + " every place busy", view === "parent");
+        if (EVIDENCE && view === "parent" && size.width === 375) {
+          await page.screenshot({ path: path.join(EVIDENCE, "local-parent-375-busy.png") });
+        }
+        for (const subject of SUBJECTS) {
+          const more = page.getByTestId("v2-place-all-" + subject.toLowerCase());
+          if (await more.count()) {
+            await more.click();
+            await expect(page.getByTestId("v2-place-all-panel").locator("[data-item-id]")).toHaveCount(5);
+            await page.getByTestId("v2-place-all-close").click();
+          }
+        }
+
         // Every place can still be a starter after the day's choices are finished.
         await setQueue([0, 0, 0, 0]);
         await expectWholeIsland(page, label + " starters", view === "parent");
@@ -128,3 +143,27 @@ for (const view of ["child", "parent"] as const) {
     });
   }
 }
+
+test("NL-16 small phone Values Only island shows every place and no faith controls", async ({ page }) => {
+  const db = await openDb();
+  try {
+    const { child } = await seedFamily(db, { faithMode: "VALUES_ONLY", subjects: SUBJECTS, readingStage: "pre_reader" });
+    await loginChild(page, child);
+    await page.setViewportSize({ width: 375, height: 667 });
+    await page.goto("/v2/child/today");
+    for (const subject of SUBJECTS) await expect(page.getByTestId("v2-area-" + subject.toLowerCase())).toBeVisible();
+    await expect(page.getByTestId("v2-quiet-hill")).toHaveCount(0);
+    await expect(page.getByTestId("v2-queue-card-devotional")).toHaveCount(0);
+    await expect(page.getByTestId("v2-faith-lens")).toHaveCount(0);
+    const scene = page.getByTestId("v2-island-scene");
+    await expect.poll(() => scene.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    const footer = (await page.getByTestId("v2-island-toolbar").boundingBox())!;
+    for (const button of await scene.locator("button").all()) {
+      const b = (await button.boundingBox())!;
+      expect(b.y + b.height).toBeLessThanOrEqual(footer.y + 0.5);
+      expect(Math.min(b.width, b.height)).toBeGreaterThanOrEqual(63.5);
+    }
+  } finally {
+    await db.end();
+  }
+});
