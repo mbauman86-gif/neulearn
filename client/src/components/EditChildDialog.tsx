@@ -1,3 +1,4 @@
+import { FaithOptionDescriptions } from "@/lib/faithVisibility";
 import { useState, useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -144,6 +145,7 @@ export function EditChildDialog({
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/children"] });
+      queryClient.invalidateQueries();
       toast({
         title: "Profile Updated",
         description: `${child.name}'s profile has been saved.`,
@@ -372,6 +374,7 @@ export function EditChildDialog({
                       </SelectItem>
                     </SelectContent>
                   </Select>
+                  <FaithOptionDescriptions />
                   <FormMessage />
                 </FormItem>
               )}

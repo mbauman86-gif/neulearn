@@ -1,3 +1,6 @@
+import { filterFaithContent, isFaithEntry, removeFaithSentences } from "@shared/faithFilter";
+import { isFaithMode } from "@shared/quietHill";
+import { faithAudioGuard, faithResponseFilter } from "./faithResponseFilter";
 import { recordKidActivity, sessionSummary } from "./sessionTracker";
 import { gradeForSkillPicking, isOlderKidGrade } from "@shared/grade";
 import type { Express } from "express";
@@ -135,6 +138,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
     },
   }));
   
+  app.use(faithResponseFilter);
+  app.use(faithAudioGuard);
+
   // Seed K-5 curriculum skills and lesson templates on startup
   seedLessonTemplates().catch(err => console.error("Failed to seed lesson templates:", err));
   // Grades 6 to 8 are added after both older seeds, so their prerequisites can link to
@@ -457,7 +463,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const faithModeDescriptions = {
         FULL_DISCIPLESHIP: "REQUIRED: Include explicit Scripture references and Jesus-centered connections in every lesson's faithIntegrationOptional block. Make faith the central theme.",
         FAITH_FORWARD: "Include Scripture and Christian value tie-ins in most lessons. Balance faith integration with educational content. Include faithIntegrationOptional for about 75% of lessons.",
-        VALUES_ONLY: "Focus primarily on Christian values like kindness, honesty, diligence, stewardship, and gratitude. Only include faithIntegrationOptional sparingly (about 25% of lessons).",
+        VALUES_ONLY: "Focus on universal values like kindness, honesty, diligence, and gratitude. Do not include any Scripture, religious references, faithIntegrationOptional, or prayer.",
       };
 
       const learningStyleDescriptions = {
@@ -820,14 +826,14 @@ CRITICAL REQUIREMENTS:
                 lessonSteps: lesson.lessonSteps,
                 assessment: lesson.assessment,
                 extensionOptions: lesson.extensionOptions,
-                faithIntegration: lesson.faithIntegrationOptional || undefined,
+                faithIntegration: settings.faithMode === "VALUES_ONLY" ? undefined : lesson.faithIntegrationOptional || undefined,
                 customizationPoints: lesson.customizationPoints,
                 activityType,
                 instructionsForChild: childInstructions,
                 instructionsForParent: parentInstructions,
-                scriptureReference: lesson.faithIntegrationOptional?.scripture,
-                scriptureText: lesson.faithIntegrationOptional?.tieIn,
-                reflectionPrompt: lesson.faithIntegrationOptional?.optionalPrayer,
+                scriptureReference: settings.faithMode === "VALUES_ONLY" ? undefined : lesson.faithIntegrationOptional?.scripture,
+                scriptureText: settings.faithMode === "VALUES_ONLY" ? undefined : lesson.faithIntegrationOptional?.tieIn,
+                reflectionPrompt: settings.faithMode === "VALUES_ONLY" ? undefined : lesson.faithIntegrationOptional?.optionalPrayer,
               });
             }
           }
@@ -1101,45 +1107,47 @@ CRITICAL REQUIREMENTS:
         return res.status(403).json({ error: "Access denied" });
       }
 
-      // Build child-friendly script from task content
+      // Build child-friendly script from content allowed by the current faith setting
+      const taskSettings = await storage.getChildSettings(task.childId);
+      const spokenTask = taskSettings?.faithMode === "VALUES_ONLY" ? filterFaithContent(task, { hide: true }) : task;
       const scriptParts: string[] = [];
       
       // Title and objective
-      scriptParts.push(`Today's lesson is called: ${task.title}.`);
-      if (task.objective) {
-        scriptParts.push(`Here's what you'll learn: ${task.objective}`);
+      scriptParts.push(`Today's lesson is called: ${spokenTask.title}.`);
+      if (spokenTask.objective) {
+        scriptParts.push(`Here's what you'll learn: ${spokenTask.objective}`);
       }
       
       // Overview
-      if (task.overview) {
-        scriptParts.push(task.overview);
+      if (spokenTask.overview) {
+        scriptParts.push(spokenTask.overview);
       }
       
       // Materials
-      if (task.materialsNeeded && task.materialsNeeded.length > 0) {
-        scriptParts.push(`First, let's gather what you'll need: ${task.materialsNeeded.join(', ')}.`);
+      if (spokenTask.materialsNeeded && spokenTask.materialsNeeded.length > 0) {
+        scriptParts.push(`First, let's gather what you'll need: ${spokenTask.materialsNeeded.join(', ')}.`);
       }
       
       // Lesson steps (preferred) or legacy instructions
-      if (task.lessonSteps && task.lessonSteps.length > 0) {
+      if (spokenTask.lessonSteps && spokenTask.lessonSteps.length > 0) {
         scriptParts.push("Now let's do it step by step!");
-        task.lessonSteps.forEach((step: any, idx: number) => {
+        spokenTask.lessonSteps.forEach((step: any, idx: number) => {
           scriptParts.push(`Step ${step.stepNumber || idx + 1}: ${step.childTask}`);
         });
-      } else if (task.instructionsForChild) {
-        scriptParts.push(`Here's what to do: ${task.instructionsForChild}`);
+      } else if (spokenTask.instructionsForChild) {
+        scriptParts.push(`Here's what to do: ${spokenTask.instructionsForChild}`);
       }
       
       // Faith integration
-      if (task.faithIntegration) {
-        if (task.faithIntegration.scripture) {
-          scriptParts.push(`Let's remember this special verse: ${task.faithIntegration.scripture}`);
+      if (spokenTask.faithIntegration) {
+        if (spokenTask.faithIntegration.scripture) {
+          scriptParts.push(`Let's remember this special verse: ${spokenTask.faithIntegration.scripture}`);
         }
-        if (task.faithIntegration.tieIn) {
-          scriptParts.push(task.faithIntegration.tieIn);
+        if (spokenTask.faithIntegration.tieIn) {
+          scriptParts.push(spokenTask.faithIntegration.tieIn);
         }
-      } else if (task.scriptureReference && task.scriptureText) {
-        scriptParts.push(`Here's a special verse for you: ${task.scriptureReference}. "${task.scriptureText}"`);
+      } else if (spokenTask.scriptureReference && spokenTask.scriptureText) {
+        scriptParts.push(`Here's a special verse for you: ${spokenTask.scriptureReference}. "${spokenTask.scriptureText}"`);
       }
       
       // Encouraging closing
@@ -1295,6 +1303,10 @@ CRITICAL REQUIREMENTS:
         }
       }
       
+      const devotionalSettings = await storage.getChildSettings(childId);
+      if (devotionalSettings?.faithMode === "VALUES_ONLY") {
+        return res.status(404).json({ error: "Devotionals are not available for this child." });
+      }
       const devotional = await ensureDevotionalForToday(childId);
       res.json(devotional);
     } catch (error: any) {
@@ -1963,8 +1975,13 @@ CRITICAL REQUIREMENTS:
       // Grade 5 and up get a subject visual on the lesson intro. Younger children
       // receive exactly the same response as before.
       const viewer = await storage.getChildById(lesson.childId);
+      const faithMode = (await storage.getChildSettings(lesson.childId))?.faithMode ?? "FAITH_FORWARD";
+      const faithAllowed = isFaithMode(faithMode);
+      if (!faithAllowed && isFaithEntry(lesson)) {
+        return res.status(404).json({ error: "This lesson is not available." });
+      }
       const olderVisual = viewer && isOlderKidGrade(viewer.grade) ? { olderKidVisual: true } : {};
-      res.json({ ...withKidFacingGoal(lesson), assessment, adaptation: adaptationHints(adaptState), ...olderVisual });
+      res.json({ ...withKidFacingGoal(lesson), assessment, adaptation: adaptationHints(adaptState), ...olderVisual, faithAllowed });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }
@@ -2916,7 +2933,12 @@ Does the child's answer meet the criteria?`
         }
       }
       
-      const fullScript = scriptParts.filter(p => p).join(' ');
+      let fullScript = scriptParts.filter(p => p).join(' ');
+      const audioSettings = await storage.getChildSettings(lesson.childId);
+      if (audioSettings?.faithMode === "VALUES_ONLY") {
+        if (isFaithEntry(lesson)) return res.status(404).json({ error: "This audio is not available." });
+        fullScript = removeFaithSentences(fullScript);
+      }
       
       if (!fullScript.trim()) {
         return res.status(400).json({ error: "No content to read" });

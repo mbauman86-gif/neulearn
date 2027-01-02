@@ -1,3 +1,4 @@
+import { useFaithVisibility } from "@/lib/faithVisibility";
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { Link, useLocation, useParams } from "wouter";
 import { Button } from "@/components/ui/button";
@@ -16,6 +17,7 @@ export default function TaskDetail() {
   const params = useParams();
   const taskId = params.taskId;
   const { toast } = useToast();
+  const faithVisibility = useFaithVisibility();
 
   const { data: task, isLoading: taskLoading } = useQuery<Task>({
     queryKey: ['/api/tasks', taskId],
@@ -185,7 +187,7 @@ export default function TaskDetail() {
             </Card>
           )}
 
-          {task.faithIntegration && (
+          {faithVisibility.allowed && task.faithIntegration?.scripture && (
             <Card className="bg-primary/5 border-primary/20">
               <CardContent className="p-6 space-y-4">
                 <div className="flex items-start gap-3">
@@ -207,7 +209,7 @@ export default function TaskDetail() {
             </Card>
           )}
 
-          {!task.faithIntegration && task.scriptureReference && task.scriptureText && (
+          {faithVisibility.allowed && !task.faithIntegration?.scripture && task.scriptureReference && task.scriptureText && (
             <Card className="bg-primary/5 border-primary/20">
               <CardContent className="p-6 space-y-3">
                 <p className="text-sm uppercase tracking-wide font-semibold text-primary" data-testid="text-scripture-ref-legacy">

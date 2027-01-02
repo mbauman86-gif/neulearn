@@ -1,3 +1,5 @@
+import { useFaithVisibility } from "@/lib/faithVisibility";
+import { removeFaithSentences } from "@shared/faithFilter";
 /**
  * useTextToSpeech — small helper for the AssessmentQuestion (and other places
  * where the kid needs a passage spoken without the full karaoke word-by-word
@@ -38,6 +40,9 @@ function estimateMs(text: string, speed: number): number {
 }
 
 export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
+  const visibility = useFaithVisibility();
+  const visibilityRef = useRef(visibility);
+  visibilityRef.current = visibility;
   const speed = options.speed ?? 0.85;
   // Map of text → object URL of decoded audio, so repeats during the same session
   // don't even hit the cache endpoint.
@@ -59,7 +64,7 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
 
   const play = useCallback(
     (text: string): Promise<SpeechResult> => {
-      const trimmed = text.trim();
+      const trimmed = (visibilityRef.current.hidden ? removeFaithSentences(text) : text).trim();
       if (!trimmed) return Promise.resolve("ended");
       stop();
 

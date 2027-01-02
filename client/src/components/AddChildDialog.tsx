@@ -1,3 +1,4 @@
+import { FAITH_OPTIONS } from "@shared/faithFilter";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -162,7 +163,7 @@ export default function AddChildDialog({ open, onOpenChange }: AddChildDialogPro
                     <BookHeart className="w-5 h-5 text-primary mt-0.5" />
                     <div>
                       <Label htmlFor="full" className="font-medium cursor-pointer">Full Discipleship</Label>
-                      <p className="text-sm text-muted-foreground">Frequent Scripture and Jesus-centered connections</p>
+                      <p className="text-sm text-muted-foreground">{FAITH_OPTIONS[0].description}</p>
                     </div>
                   </div>
                 </div>
@@ -172,7 +173,7 @@ export default function AddChildDialog({ open, onOpenChange }: AddChildDialogPro
                     <Sparkles className="w-5 h-5 text-primary mt-0.5" />
                     <div>
                       <Label htmlFor="forward" className="font-medium cursor-pointer">Faith Forward</Label>
-                      <p className="text-sm text-muted-foreground">Regular Scripture tie-ins, balanced approach</p>
+                      <p className="text-sm text-muted-foreground">{FAITH_OPTIONS[1].description}</p>
                     </div>
                   </div>
                 </div>
@@ -182,7 +183,7 @@ export default function AddChildDialog({ open, onOpenChange }: AddChildDialogPro
                     <Scale className="w-5 h-5 text-primary mt-0.5" />
                     <div>
                       <Label htmlFor="values" className="font-medium cursor-pointer">Values Only</Label>
-                      <p className="text-sm text-muted-foreground">Focus on Christian values with minimal Scripture</p>
+                      <p className="text-sm text-muted-foreground">{FAITH_OPTIONS[2].description}</p>
                     </div>
                   </div>
                 </div>

@@ -138,7 +138,7 @@ aiTutorRouter.post("/message", requireAuth, async (req: any, res) => {
     const faithModeGuides: Record<string, string> = {
       "FULL_DISCIPLESHIP": "Weave in scripture references and Jesus-centered encouragement naturally.",
       "FAITH_FORWARD": "Include occasional faith-based encouragement when relevant.",
-      "VALUES_ONLY": "Focus on character values like kindness, honesty, and perseverance.",
+      "VALUES_ONLY": "Focus on character values like kindness, honesty, and perseverance. Do not include scripture, prayer, or any religious content.",
     };
     const faithGuide = faithModeGuides[settings?.faithMode || "FAITH_FORWARD"] || faithModeGuides["FAITH_FORWARD"];
 

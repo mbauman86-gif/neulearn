@@ -12,6 +12,7 @@
  * it carries semantic meaning. Don't use `nl-faith` anywhere else.
  */
 import { useState } from "react";
+import { useFaithVisibility } from "@/lib/faithVisibility";
 import { BookOpenText, X } from "lucide-react";
 
 export type FaithMode = "subtle" | "woven" | "centered";
@@ -37,6 +38,8 @@ export interface FaithLensButtonProps {
 export function FaithLensButton({ content, mode, size = "default", onOpen }: FaithLensButtonProps) {
   // In `centered` mode, panel starts open. Otherwise closed.
   const [open, setOpen] = useState(mode === "centered");
+  const visibility = useFaithVisibility();
+  if (!visibility.allowed) return null;
 
   const buttonSize = { compact: "w-7 h-7", default: "w-9 h-9", kid: "w-16 h-16" }[size];
   const iconSize = { compact: 16, default: 20, kid: 32 }[size];
@@ -50,7 +53,7 @@ export function FaithLensButton({ content, mode, size = "default", onOpen }: Fai
           setOpen(!open);
         }}
         className={`${buttonSize} rounded-full bg-nl-raised flex items-center justify-center border border-nl-faith/20 shadow-[0_0_15px_rgba(214,168,91,0.3)] transition-shadow hover:shadow-[0_0_18px_rgba(214,168,91,0.45)]`}
-        aria-label={open ? "Close Faith Lens" : "Open Faith Lens — Bible perspective on this topic"}
+        aria-label={open ? "Close Faith Lens" : "Open Faith Lens, Bible perspective on this topic"}
         aria-expanded={open}
         data-testid="v2-faith-lens-button"
       >

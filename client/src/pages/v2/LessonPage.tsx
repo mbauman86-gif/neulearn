@@ -28,6 +28,8 @@ import { skillPicture } from "@/components/v2/art/Pictures";
 import { apiRequest } from "@/lib/queryClient";
 import { nextCelebration, rememberHomecoming, type CelebrationKind } from "@/lib/playMemory";
 import { useNarration } from "@/lib/useNarration";
+import { useFaithVisibility } from "@/lib/faithVisibility";
+import { filterFaithContent } from "@shared/faithFilter";
 import {
   CELEBRATE_NEW_PLACE, CELEBRATE_RETRY, celebrateEffort, LESSON_LOAD_FAILED, SHOW_WHAT_YOU_KNOW, YOUR_TURN,
 } from "@/lib/childCopy";
@@ -58,6 +60,7 @@ interface LessonInstance {
   assessment?: {
     questions: AssessmentQuestionData[];
   } | null;
+  faithAllowed?: boolean;
   faithIntegration?: {
     scripture?: string;
     tieIn?: string;
@@ -118,10 +121,18 @@ function Lesson({ lessonId }: { lessonId: string }) {
   // Saves run one after another through this chain.
   const saves = useRef<Promise<unknown>>(Promise.resolve());
 
-  const { data: lesson, error } = useQuery<LessonInstance>({
+  const { data: loadedLesson, error } = useQuery<LessonInstance>({
     queryKey: ["/api/adaptive/lessons", lessonId],
     enabled: !!lessonId,
+    staleTime: 0,
   });
+  const visibility = useFaithVisibility();
+  const faithVisible = visibility.allowed && loadedLesson?.faithAllowed === true;
+  const lesson = loadedLesson && !visibility.hidden
+    ? loadedLesson
+    : loadedLesson && !visibility.allowed
+      ? filterFaithContent(loadedLesson, { hide: true })
+      : loadedLesson;
   // Already loaded by the island. Only used for praise and for how big the reveal is.
   const world = lesson ? queryClient.getQueryData<WorldData>(["/api/world", lesson.childId]) : undefined;
 
@@ -311,11 +322,11 @@ function Lesson({ lessonId }: { lessonId: string }) {
           setStep(s);
           setQuestionIndex(0);
         }}
-        faithLens={{
+        faithLens={faithVisible ? {
           scripture: lesson.faithIntegration?.scripture ?? "",
           tieIn: lesson.faithIntegration?.tieIn ?? "",
           optionalPrayer: lesson.faithIntegration?.optionalPrayer,
-        }}
+        } : null}
         faithMode="subtle"
         onStuck={() => {
           if (!stuckMutation.isPending) stuckMutation.mutate();

@@ -216,7 +216,7 @@ export class AdaptiveEngine {
       case "FAITH_FORWARD":
         return "Weave scripture and Jesus-centered Christian values naturally into the lesson when they fit honestly. Include a relevant Bible verse and show how the skill connects to faith. Stay non-denominational and apolitical. Leave room for the child to ask questions and explore.";
       case "VALUES_ONLY":
-        return "Keep the main lesson body free of explicit scripture and prayer. Focus on character virtues, kindness, honesty, patience, perseverance, curiosity, woven through the lesson naturally. STILL produce the faithIntegration block with a relevant scripture and a 2-3 sentence non-denominational, scholarly Jesus-centered perspective; the UI will surface it only via an opt-in 'Faith Lens' button. Never editorialize on contested politics.";
+        return "Do not include any scripture, prayer, religious references, or faith content anywhere in the lesson. Focus on character virtues: kindness, honesty, patience, perseverance, and curiosity. Return an empty faithIntegration object. Never editorialize on contested politics."
       default:
         return "Use a non-denominational, Jesus-centered Christian frame at a gentle level. Stay strictly apolitical. Allow space for the child to wonder and explore.";
     }
@@ -643,12 +643,12 @@ export class AdaptiveEngine {
     const systemPrompt = `You are a thoughtful K-8 homeschool curriculum designer creating a lesson for a grade ${params.grade} student (${ageRange}).
 
 EDITORIAL STANCE (non-negotiable):
-- Foundation: a non-denominational, Jesus-centered Christian frame at the depth specified below, never denomination-specific.
+- Foundation: ${params.faithMode === "VALUES_ONLY" ? "general character and values, with no religious content" : "a non-denominational, Jesus-centered Christian frame at the depth specified below, never denomination-specific"}.
 - Apolitical: do not take sides on contested political or social issues, partisan figures, or culture-war topics. If a topic naturally surfaces, present it neutrally and at age-appropriate depth.
 - Freedom to explore: when the child wonders about other ideas, traditions, or worldviews, treat that curiosity as healthy. Never shame exploration.
 - Real-world relevance: tie the skill to something the child can actually use, build, observe, or create in their life.
 - Montessori-style: a child can be at different grade levels per subject. Never frame the child as "behind" or compare them to other kids, meet them where they are.
-- Faith Lens (always present, never hidden): ALWAYS populate the faithIntegration block, regardless of mode. The Christian foundation is part of the product in every mode. The UI decides how prominently it surfaces in the lesson body, but the Faith Lens button is ALWAYS visible and one tap away. Faith mode names parent-facing are "Subtle" / "Woven in" / "Centered", NEVER use the words "hidden," "off," "disabled," or "no faith" in any generated copy. Use a scholarly, charitable, non-political voice (e.g., the register of teachers like Wes Huff, Tim Keller, or N.T. Wright), not folksy or proselytizing.
+- Faith Lens: ${params.faithMode === "VALUES_ONLY" ? "The parent chose Values Only. There is no Faith Lens. Return faithIntegration as an empty object." : "Faith is enabled by the parent. Populate the faithIntegration block."}
 
 ASSESSMENT QUESTION RULES (HARD CONSTRAINTS):
 The child sees ONLY the question prompt and the option buttons. They cannot consult a book, a worksheet, an earlier image, or anything else. A question that requires external context is broken by design.
@@ -796,8 +796,8 @@ CRITICAL: Return ONLY valid JSON with ALL 4 required sections:
   },
   "parentNote": "Brief note to encourage and guide the parent",
   "faithIntegration": {
-    "scripture": "Required: a Bible verse relevant to the topic (any mode, including VALUES_ONLY). Use a clean, readable translation.",
-    "tieIn": "Required: 2-3 sentences in a non-denominational, Jesus-centered, scholarly-yet-accessible voice connecting the lesson topic to faith. Tone register: Wes Huff / Tim Keller, charitable, intellectually serious, never preachy or political.",
+    "scripture": "A Bible verse relevant to the topic. Use a clean, readable translation. Omit for VALUES_ONLY.",
+    "tieIn": "Required: 2-3 sentences in a non-denominational, Jesus-centered, scholarly-yet-accessible voice connecting the lesson topic to faith. Omit for VALUES_ONLY. Tone register: Wes Huff / Tim Keller, charitable, intellectually serious, never preachy or political.",
     "optionalPrayer": "Optional: a simple prayer. Omit in VALUES_ONLY mode."
   }
 }`;
@@ -892,6 +892,7 @@ Remember: A young child is learning this for the first time. Explain it like you
         }
         
         const validated = AILessonResponseSchema.parse(parsed);
+        if (params.faithMode === "VALUES_ONLY") validated.faithIntegration = {};
         console.log(`[AdaptiveEngine] Successfully generated lesson on attempt ${attempt + 1}`);
         return validated;
         
@@ -1127,7 +1128,7 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
       parentNote: `Take your time and follow ${params.childName}'s lead. If they seem frustrated, take a break and try again later. Celebrate all efforts!`,
       // faithIntegration is ALWAYS populated; the UI decides whether to auto-display or
       // surface only via the opt-in Faith Lens button (per faithMode).
-      faithIntegration: {
+      faithIntegration: isValuesOnly ? {} : {
         scripture: "Proverbs 2:6, For the Lord gives wisdom; from his mouth come knowledge and understanding.",
         tieIn: isValuesOnly
           ? "Growing in patience, honesty, and perseverance is part of becoming who you're meant to be. Thinkers across history, including Jesus, taught that character grows one faithful choice at a time."

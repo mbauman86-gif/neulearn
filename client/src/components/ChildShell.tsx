@@ -7,12 +7,15 @@
  * there, not here.
  */
 import type { ReactNode } from "react";
+import { FaithVisibilityProvider } from "@/lib/faithVisibility";
 import { NarrationProvider } from "@/lib/useNarration";
 
 export function ChildShell({ children }: { children: ReactNode }) {
   return (
+    <FaithVisibilityProvider>
     <NarrationProvider>
       <div data-testid="child-shell">{children}</div>
     </NarrationProvider>
+    </FaithVisibilityProvider>
   );
 }

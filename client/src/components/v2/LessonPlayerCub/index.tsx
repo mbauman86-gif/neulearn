@@ -39,7 +39,7 @@ export interface LessonPlayerCubProps {
   readonly show: { readonly intro: string; readonly problem: string; readonly steps: ReadonlyArray<ShowStep>; readonly answer: string };
   readonly currentStep: LessonStep;
   readonly onStepTap?: (step: LessonStep) => void;
-  readonly faithLens: FaithLensContent;
+  readonly faithLens: FaithLensContent | null;
   readonly faithMode: FaithMode;
   /** The child raised a hand. */
   readonly onStuck: () => void;
@@ -175,14 +175,16 @@ export function LessonPlayerCub(props: LessonPlayerCubProps) {
       {currentStep !== "done" && (
         <header className="relative z-20 flex items-start justify-between px-[3px] pt-2 sm:px-6">
           <ProgressChip currentStep={currentStep} onStepTap={props.onStepTap} />
-          <div className="pt-2">
-            <FaithLensButton
-              content={faithLens}
-              mode={props.faithMode}
-              size="kid"
-              onOpen={() => void speakSequence([faithLens.scripture, faithLens.tieIn])}
-            />
-          </div>
+          {faithLens && (
+            <div className="pt-2">
+              <FaithLensButton
+                content={faithLens}
+                mode={props.faithMode}
+                size="kid"
+                onOpen={() => void speakSequence([faithLens.scripture, faithLens.tieIn])}
+              />
+            </div>
+          )}
         </header>
       )}
 

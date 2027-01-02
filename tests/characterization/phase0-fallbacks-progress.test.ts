@@ -52,7 +52,7 @@ describe("Phase 0 fallbacks + real progress (fake OpenAI key)", () => {
 
   // A fallback lesson is valid only if a pre-reader could finish it: real teach text,
   // a practice phase, and tappable (never free-text) assessment questions.
-  function assertValidTappableLesson(lesson: any) {
+  function assertValidTappableLesson(lesson: any, valuesOnly = false) {
     expect(typeof lesson.goal).toBe("string");
     expect(lesson.goal.length).toBeGreaterThan(0);
     expect(lesson.teachPhase?.conceptExplanation?.length ?? 0).toBeGreaterThan(0);
@@ -66,8 +66,8 @@ describe("Phase 0 fallbacks + real progress (fake OpenAI key)", () => {
       expect(q.type, `question "${q.prompt}" must be tappable, not free-text`).not.toBe("text");
     }
 
-    // The Faith Lens is always populated regardless of mode (P0-2).
-    expect(lesson.faithIntegration?.scripture?.length ?? 0).toBeGreaterThan(0);
+    if (valuesOnly) expect(lesson.faithIntegration ?? {}).toEqual({});
+    else expect(lesson.faithIntegration?.scripture?.length ?? 0).toBeGreaterThan(0);
   }
 
   it("P0-2: start-lesson on a fresh queue item returns a valid fallback lesson (HTTP 200)", async () => {
@@ -106,7 +106,7 @@ describe("Phase 0 fallbacks + real progress (fake OpenAI key)", () => {
     expect(res.body.faithIntegration?.optionalPrayer?.length ?? 0).toBeGreaterThan(0);
   });
 
-  it("P0-2 Values Only: fallback lesson omits optionalPrayer but keeps scripture + tieIn", async () => {
+  it("P0-2 Values Only: fallback lesson contains no faith content", async () => {
     const parent = await signedInParent();
     const childId = await createChild(parent, "VALUES_ONLY");
 
@@ -114,25 +114,17 @@ describe("Phase 0 fallbacks + real progress (fake OpenAI key)", () => {
       .post("/api/adaptive/lessons/generate")
       .send({ childId, subject: "MATH", skillId: mathSkillId });
     expect(res.status).toBe(200);
-    assertValidTappableLesson(res.body);
-
-    const faith = res.body.faithIntegration;
-    expect(faith.scripture?.length ?? 0).toBeGreaterThan(0);
-    expect(faith.tieIn?.length ?? 0).toBeGreaterThan(0);
-    // Values Only surfaces faith only via the opt-in Faith Lens -- no explicit prayer.
-    expect(faith.optionalPrayer ?? null, "Values Only must omit optionalPrayer").toBeFalsy();
+    assertValidTappableLesson(res.body, true);
+    expect(res.body.faithIntegration).toEqual({});
   });
 
-  it("P0-2 Values Only: devotional falls back to a virtue-focused scripture devotional, no prayer", async () => {
+  it("P0-2 Values Only: devotional is not available", async () => {
     const parent = await signedInParent();
     const childId = await createChild(parent, "VALUES_ONLY");
 
     const res = await parent.get(`/api/children/${childId}/devotional`);
-    expect(res.status).toBe(200);
-    expect(res.body.scriptureText?.length ?? 0).toBeGreaterThan(0);
-    expect(res.body.title?.length ?? 0).toBeGreaterThan(0);
-    // Virtue-first: the built-in Values Only devotional carries scripture but no prayer.
-    expect(res.body.prayerPrompt ?? "", "Values Only devotional must not include a prayer").toBe("");
+    expect(res.status).toBe(404);
+    expect(res.body.scriptureText).toBeUndefined();
   });
 
   it("P0-2 Faith Forward / Full Discipleship: devotional falls back to a built-in scripture devotional (not 401/500)", async () => {

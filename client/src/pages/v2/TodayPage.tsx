@@ -1,3 +1,4 @@
+import { useFaithVisibility } from "@/lib/faithVisibility";
 /**
  * TodayPage (v2) — home on Ari's Island.
  *
@@ -128,6 +129,7 @@ export default function TodayPage() {
   const worldKey = useMemo(() => ["/api/world", childId], [childId]);
   const worldQuery = useQuery<WorldData>({ queryKey: worldKey, enabled: !!childId, refetchOnMount: "always" });
   const queue = queueQuery.data;
+  const faithVisibility = useFaithVisibility();
   const world = worldQuery.data;
   const siblingKey = useMemo(() => ["/api/siblings", childId], [childId]);
   const siblingQuery = useQuery<SiblingHome>({ queryKey: siblingKey, enabled: !!childId, refetchOnMount: "always" });
@@ -199,7 +201,7 @@ export default function TodayPage() {
 
   const devotional = waiting.find((i) => i.section === "devotional") ?? null;
   const shown = waiting.filter((i) => i.section !== "devotional" && places.some((p) => p.subject === i.subject));
-  const showQuietHill = world?.faith.showQuietHill ?? false;
+  const showQuietHill = faithVisibility.allowed && (world?.faith.showQuietHill ?? false);
   const first = shown[0] ?? (showQuietHill ? devotional : null);
 
   // Arrival, once per child per visit: greeting (or what grew while they were away), what
@@ -422,7 +424,7 @@ export default function TodayPage() {
       peek={peek}
       helpTarget={helpTarget}
       olderKid={olderKid}
-      faithLens={world?.faith.showLensOnHome ? FAITH_LENS : null}
+      faithLens={faithVisibility.allowed && world?.faith.showLensOnHome ? FAITH_LENS : null}
       onOpenLens={() => void speakSequence([FAITH_LENS.scripture, FAITH_LENS.tieIn])}
       onHearAgain={() => void say(lastLines.current.length ? lastLines.current : [HOME_HOW_TO], undefined, "replay")}
       onToggleEffects={toggleEffects}
