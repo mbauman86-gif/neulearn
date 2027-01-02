@@ -129,14 +129,21 @@ export async function buildMasteryCheck(options: BuildMasteryCheckOptions): Prom
  * (`progressionEngine.updateChildMastery`) with `isCorrect = passed` so the promotion
  * gates evaluate against the mastery check, not loose practice accuracy.
  */
-export async function scoreMasteryCheck(lessonInstanceId: string): Promise<MasteryCheckScore> {
+export async function scoreMasteryCheck(
+  lessonInstanceId: string,
+  options: { childAnswersOnly?: boolean } = {},
+): Promise<MasteryCheckScore> {
   const lesson = await storage.getLessonInstanceById(lessonInstanceId);
   if (!lesson) throw new Error("Lesson not found");
   if (lesson.kind !== "MASTERY_CHECK") {
     throw new Error("Cannot score: lesson is not a mastery check (kind != 'MASTERY_CHECK')");
   }
 
-  const attempts = await storage.getAttemptsForLesson(lessonInstanceId);
+  const allAttempts = await storage.getAttemptsForLesson(lessonInstanceId);
+  // NL-14 G1: answers a parent gave while viewing as the child never count.
+  const attempts = options.childAnswersOnly
+    ? allAttempts.filter((a) => (a as { answeredBy?: string }).answeredBy !== "parent")
+    : allAttempts;
   const totalCount = attempts.length;
   const correctCount = attempts.filter((a) => a.isCorrect).length;
   const accuracy = totalCount > 0 ? correctCount / totalCount : 0;

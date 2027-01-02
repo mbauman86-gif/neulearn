@@ -1192,6 +1192,17 @@ CRITICAL REQUIREMENTS:
         return res.status(403).json({ error: "Access denied" });
       }
 
+
+      // NL-14 G1: a parent viewing as the child never changes the child's progress.
+      if (req.session.impersonation) {
+        return res.json({
+          message: "Parent preview. Nothing was added to the child's progress.",
+          parentPreview: true,
+          scored: false,
+          pointsEarned: 0,
+        });
+      }
+
       // Complete the task
       await storage.completeTask(data.taskId);
       
@@ -1528,6 +1539,17 @@ CRITICAL REQUIREMENTS:
           return res.status(403).json({ error: "Access denied" });
         }
       }
+
+      // NL-14 G1: a parent viewing as the child never changes the child's progress.
+      if (req.session.impersonation) {
+        return res.json({
+          message: "Parent preview. Nothing was added to the child's progress.",
+          parentPreview: true,
+          scored: false,
+          pointsEarned: 0,
+        });
+      }
+
 
       // Complete the task
       await storage.completeTask(taskId);
@@ -2809,6 +2831,10 @@ Does the child's answer meet the criteria?`
         return res.status(403).json({ error: "Access denied" });
       }
       
+      if (req.session.userId) {
+        return res.json({ message: "Parent preview. The lesson stays as it is for the child.", lesson, parentPreview: true });
+      }
+
       const skippedLesson = await storage.skipLessonInstance(lessonId, reason);
       
       res.json({
@@ -2840,6 +2866,10 @@ Does the child's answer meet the criteria?`
         return res.status(400).json({ error: "This lesson is not skipped" });
       }
       
+      if (req.session.userId) {
+        return res.json({ message: "Parent preview. The lesson stays as it is for the child.", lesson, parentPreview: true });
+      }
+
       const resumedLesson = await storage.resumeSkippedLesson(lessonId);
       
       res.json({
@@ -3228,7 +3258,11 @@ Does the child's answer meet the criteria?`
       }
 
       const { scoreMasteryCheck } = await import("./masteryCheck");
-      const verdict = await scoreMasteryCheck(lesson.id);
+      // NL-14 G1: count only the child's own answers, and never move mastery for a parent preview.
+      const verdict = await scoreMasteryCheck(lesson.id, { childAnswersOnly: true });
+      if (req.session.userId) {
+        return res.json({ ...verdict, parentPreview: true, scored: false });
+      }
 
       // Feed the verdict into the progression engine. The mastery-check verdict counts
       // as exactly one attempt against the kid's success record for this skill, but it's
@@ -3665,6 +3699,10 @@ Does the child's answer meet the criteria?`
 
       if (tile.status === "COMPLETED") {
         return res.json({ tile, message: "Tile already completed" });
+      }
+
+      if (req.session.userId) {
+        return res.json({ tile, message: "Parent preview. Nothing was added to the child's progress.", parentPreview: true });
       }
 
       // Mark tile as completed
