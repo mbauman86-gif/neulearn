@@ -4,7 +4,7 @@
  *
  * Presentational. TodayPage (and the preview page) own data and handlers.
  */
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Hand, Moon, Music } from "lucide-react";
 import type { PlayEffects } from "@shared/play";
 import type { NewTreasure } from "@shared/treasures";
@@ -15,6 +15,7 @@ import { ChestArt, FlagArt, TreasureArt } from "../art/TreasureArt";
 import { SiblingArt } from "../art/SiblingArt";
 import { KP } from "@/lib/kpColors";
 import { IslandScene, type IslandSceneProps } from "./IslandScene";
+import { PhoneIslandScene } from "./PhoneIslandScene";
 
 /** What Help is pointing at while Ari explains it. */
 export type HelpTarget = "signs" | "gates" | "chest" | "flag" | null;
@@ -75,7 +76,7 @@ function CompassBadge() {
   );
 }
 
-// The island scrolls only between the header and the bottom toolbar.
+// The island sits only between the header and the bottom toolbar.
 // ParentPreviewFrame already keeps this whole screen below the parent bar.
 const HEADER_RESERVE = 100;
 const FOOTER_RESERVE = 132;
@@ -83,9 +84,22 @@ const FOOTER_RESERVE = 132;
 export function IslandHome(props: IslandHomeProps) {
   const { scene, line, isTalking, effectsMuted, flag, peek, helpTarget, faithLens } = props;
   const glowing = flag === "glowing" || flag === "big-glowing";
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [phone, setPhone] = useState(() => window.innerWidth < 600);
+  useLayoutEffect(() => {
+    const el = rootRef.current;
+    if (!el) return;
+    const measure = () => setPhone(el.clientWidth < 600);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
   return (
-    <div className="kp-root fixed inset-0 overflow-hidden max-[599px]:bg-kp-sand font-kp text-kp-ink" data-testid="v2-today-cub">
-      <IslandScene {...scene} insetTop={HEADER_RESERVE} insetBottom={FOOTER_RESERVE} />
+    <div ref={rootRef} className="kp-root fixed inset-0 overflow-hidden max-[599px]:bg-kp-sand font-kp text-kp-ink" data-testid="v2-today-cub">
+      {phone
+        ? <PhoneIslandScene {...scene} insetTop={HEADER_RESERVE} insetBottom={FOOTER_RESERVE} onDesktopWidth={() => setPhone(false)} />
+        : <IslandScene {...scene} insetTop={HEADER_RESERVE} insetBottom={FOOTER_RESERVE} />}
 
       <header className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-3 sm:px-4 max-sm:bg-kp-sky max-sm:rounded-b-[28px] max-sm:shadow-md pointer-events-none">
         <div className="flex min-w-0 items-center gap-2 pointer-events-auto">
