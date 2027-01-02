@@ -592,3 +592,12 @@
     animation-duration: 0.5s !important;
   }
 }
+
+/* Parent preview: the return control has its own row above the child screen. */
+.parent-preview-content {
+  contain: paint;
+  transform: translateZ(0);
+}
+.parent-preview-content .min-h-\[100dvh\] {
+  min-height: calc(100dvh - 72px);
+}

@@ -1,3 +1,4 @@
+import { ParentPreviewFrame } from "./ParentPreviewFrame";
 /**
  * ChildShell — the app-shell primitive every child route renders inside
  * (ARCHITECTURE.md §5.1). Slice 1 hard-codes Tier 0 (BUILD-PLAN.md), so this is
@@ -14,7 +15,7 @@ export function ChildShell({ children }: { children: ReactNode }) {
   return (
     <FaithVisibilityProvider>
     <NarrationProvider>
-      <div data-testid="child-shell">{children}</div>
+      <div data-testid="child-shell"><ParentPreviewFrame>{children}</ParentPreviewFrame></div>
     </NarrationProvider>
     </FaithVisibilityProvider>
   );
