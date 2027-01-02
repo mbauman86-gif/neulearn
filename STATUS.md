@@ -177,4 +177,4 @@ Commits: 5887a39 (A), 849b8c4 (B), 365b214 (C to H). Preview deployed: preview-g
 
 Undo: move preview-gate back to 9433bd3 and redeploy.
 
-Open gaps: curriculum skills go up to grade 5 only, so grades 6 to 8 get grade 5 level work. Year-end goals exist only for K to 3, so the goals card is hidden for grades 4 to 8. Older built-in questions apply when AI lesson generation is unavailable or a template bank would be used; if AI generation succeeds, question level depends on the AI prompt.
+Open gaps: curriculum skills go up to grade 5 only, so grades 6 to 8 get grade 5 level work. Year-end goals exist only for K to 3, so the goals card is hidden for grades 4 to 8. For older kids at hard, math and reading lesson questions are replaced with the older built-in sets whether the lesson came from AI, a template bank or the fallback.
