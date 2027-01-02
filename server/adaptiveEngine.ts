@@ -1022,7 +1022,22 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
     template?: LessonTemplate,
   ): AILessonResponse {
     const fallbackTeach = this.getFallbackTeach(params.subject, params.targetSkillName, params.difficulty);
-    const fallbackPractice = this.getFallbackPracticePhase(params.subject, params.targetSkillName, params.difficulty);
+    const middleForPractice = middleSchoolSkillByName(params.targetSkillName);
+    const fallbackPractice = middleForPractice
+      ? {
+          introduction: "Now try a few on your own.",
+          activities: middleForPractice.questions.medium.map((q, i) => ({
+            activityId: `mp${i + 1}`,
+            prompt: q.prompt,
+            interactionType: "tap_choice" as const,
+            options: q.options,
+            correctAnswer: q.correctAnswer,
+            successFeedback: "That's right. Nice work.",
+            tryAgainFeedback: "Not quite. Look at the hint and try again.",
+            hint: q.hint ?? "",
+          })),
+        }
+      : this.getFallbackPracticePhase(params.subject, params.targetSkillName, params.difficulty);
 
     // ASSESSMENT SOURCING: prefer the template's hand-vetted bank, choosing the
     // tier that matches difficulty (formative/checkpoint/challenge); otherwise fall
@@ -1077,7 +1092,25 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
             },
           }
         : fallbackTeach,
-      do: this.getFallbackDoSteps(params.subject, params.childName, params.difficulty),
+      // Grades 6 to 8: age-appropriate offline steps instead of the early-learner ones.
+      do: middleSkill
+        ? [
+            {
+              stepNumber: 1,
+              parentInstructions: `Ask ${params.childName} to explain the worked example in their own words: ${middleSkill.teach.example.problem}`,
+              childTask: `Explain the example step by step, then write one similar problem of your own.`,
+              materials: ["Paper and pencil"],
+              duration: 5,
+            },
+            {
+              stepNumber: 2,
+              parentInstructions: `Talk through this idea with ${params.childName}: ${middleSkill.description}.`,
+              childTask: `Write or say two real-life situations where this idea shows up, and explain why.`,
+              materials: ["Paper and pencil"],
+              duration: 5,
+            },
+          ]
+        : this.getFallbackDoSteps(params.subject, params.childName, params.difficulty),
       check: middleQuestions
         ? {
             questions: middleQuestions.map((q) => ({

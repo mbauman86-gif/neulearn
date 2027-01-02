@@ -1,5 +1,5 @@
 import { gradeForSkillPicking, isOlderKidGrade } from "@shared/grade";
-import { middleSchoolQuestions } from "@shared/middleSchoolCurriculum";
+import { isFaithOnlySkill, middleSchoolQuestions } from "@shared/middleSchoolCurriculum";
 import { storage } from "./storage";
 import { adaptiveEngine } from "./adaptiveEngine";
 import { fallbackCheckForDifficulty, FALLBACK_SETS } from "./difficultyQuestions";
@@ -308,7 +308,10 @@ export class PlayEngine {
     const raceGrade = child ? gradeForSkillPicking(child.grade) : "";
     if (raceGrade === "6" || raceGrade === "7" || raceGrade === "8") {
       const allSkills = await storage.getAllSkills();
-      const gradeSkills = allSkills.filter((sk) => sk.gradeLevel === raceGrade);
+      // Faith skills' questions never reach a VALUES_ONLY child, even in a race.
+      const raceSettings = await storage.getChildSettings(childId);
+      const hideFaith = raceSettings?.faithMode === "VALUES_ONLY";
+      const gradeSkills = allSkills.filter((sk) => sk.gradeLevel === raceGrade && !(hideFaith && isFaithOnlySkill(sk)));
       const middleNames = new Set(gradeSkills.map((sk) => sk.name));
       const middleBuiltIn = gradeSkills.flatMap((sk) => {
         const i = subjects.indexOf(sk.subject);

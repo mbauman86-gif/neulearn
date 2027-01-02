@@ -150,4 +150,19 @@ describe("kid sessions (NL-11 step 2)", () => {
     for (const q of qs) expect(prompts.has(q.prompt), q.prompt).toBe(true);
     expect(middleIds.size).toBeGreaterThan(0);
   });
+
+  it("Values Only grade 7 races never use faith skill questions; faith mode races may", async () => {
+    const faithPrompts = new Set(
+      MIDDLE_SCHOOL_SKILLS.filter((s) => s.faithOnly && s.gradeLevel === "7").flatMap((s) =>
+        ["easy", "medium", "hard"].flatMap((l) => s.questions[l as "easy"].map((q) => q.prompt)),
+      ),
+    );
+    expect(faithPrompts.size).toBeGreaterThan(0);
+    const values = await family("7");
+    await db.update(childSettings).set({ faithMode: "VALUES_ONLY" }).where(eq(childSettings.childId, values.id));
+    for (let round = 0; round < 40; round++) {
+      const qs = await playEngine.siblingQuestions(values.id, round);
+      for (const q of qs) expect(faithPrompts.has(q.prompt), q.prompt).toBe(false);
+    }
+  });
 });

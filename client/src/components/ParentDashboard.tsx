@@ -4,7 +4,6 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Plus, LogOut } from "lucide-react";
 import ChildCard from "./ChildCard";
-import KidSessionsCard from "./KidSessionsCard";
 import AdaptationCard from "./AdaptationCard";
 import AddChildDialog from "./AddChildDialog";
 import { EditChildDialog } from "./EditChildDialog";
@@ -133,17 +132,6 @@ export default function ParentDashboard() {
                 onCreateLesson={() => setCreatingLessonFor(child)}
               />
             ))}
-          </div>
-        )}
-
-        {children.length > 0 && (
-          <div className="mt-8 space-y-4">
-            <h2 className="text-lg font-semibold">Sessions</h2>
-            <div className="grid md:grid-cols-2 gap-6">
-              {children.map((child) => (
-                <KidSessionsCard key={child.id} childId={child.id} childName={child.name} />
-              ))}
-            </div>
           </div>
         )}
 
