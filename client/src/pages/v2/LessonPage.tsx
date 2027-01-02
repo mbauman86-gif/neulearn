@@ -1,3 +1,4 @@
+import { useAuth } from "@/lib/useAuth";
 /**
  * LessonPage (v2) — production wiring of the kid lesson.
  *
@@ -98,6 +99,7 @@ export default function LessonPage() {
 function Lesson({ lessonId }: { lessonId: string }) {
   const [, navigate] = useLocation();
   const queryClient = useQueryClient();
+  const { isImpersonating } = useAuth();
   const { speak, stop } = useNarration();
 
   // Pull queueId / queueItemId from the URL search params so we can mark the
@@ -196,9 +198,10 @@ function Lesson({ lessonId }: { lessonId: string }) {
     const send = () => apiRequest("POST", `/api/adaptive/lessons/${lessonId}/complete`, {}).then((r) => r.json());
     try {
       const done = (await send().catch(send)) as { treasures?: NewTreasure[] };
-      rememberHomecoming(lesson.subject);
+      const parentPreview = isImpersonating || (done as { parentPreview?: boolean }).parentPreview === true;
+      if (!parentPreview) rememberHomecoming(lesson.subject);
       // Mark the daily-queue item COMPLETED so its sign leaves the island.
-      if (queueId && queueItemId) {
+      if (!parentPreview && queueId && queueItemId) {
         await apiRequest("PATCH", `/api/daily-queue/${queueId}/items/${queueItemId}`, { status: "COMPLETED" }).catch(() => {});
       }
       void queryClient.invalidateQueries({ queryKey: ["/api/daily-queue"] });
@@ -394,6 +397,11 @@ function Lesson({ lessonId }: { lessonId: string }) {
             </div>
           ))}
       </LessonPlayerCub>
+      {isImpersonating && step === "done" && !celebration && (
+        <p className="sr-only" role="status" data-testid="parent-answer-notice">
+          Parent preview. Your answers are not scored.
+        </p>
+      )}
       {help && <div className="kp-root"><AriIntervention action={help} onDismiss={dismissHelp} /></div>}
     </>
   );

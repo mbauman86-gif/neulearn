@@ -2001,8 +2001,9 @@ CRITICAL REQUIREMENTS:
         return res.status(403).json({ error: "Access denied" });
       }
       
+      if (req.session.userId) return res.json(lesson);
       const updated = await storage.updateLessonInstanceStatus(req.params.lessonId, "IN_PROGRESS");
-      await recordKidActivity(lesson.childId, req.session.userId ? "parent" : "child");
+      await recordKidActivity(lesson.childId, "child");
       res.json(updated);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -2039,6 +2040,7 @@ CRITICAL REQUIREMENTS:
         return res.status(400).json({ error: "Invalid progressState" });
       }
       
+      if (req.session.userId) return res.json(lesson);
       const updated = await storage.saveLessonProgress(
         req.params.lessonId,
         progressStepIndex,
@@ -2325,7 +2327,10 @@ Does the child's answer meet the criteria?`
       }
       
       // Get attempt count for this question BEFORE this attempt
-      const attemptCount = await storage.getAttemptCountForQuestion(lessonId, questionId);
+      const actorAttempts = (await storage.getAttemptsForLesson(lessonId)).filter(
+        (a) => a.questionId === questionId && (a.answeredBy === "parent") === !!req.session.userId,
+      );
+      const attemptCount = actorAttempts.length;
       const currentAttempt = attemptCount + 1;
       // Round 6: a parent viewing as the child can answer, but those answers are never scored.
       const answeredByParent = !!req.session.userId;
@@ -2356,6 +2361,8 @@ Does the child's answer meet the criteria?`
         });
         
         return res.json({
+          answeredBy: answeredByParent ? "parent" : "child",
+          scored: false,
           isCorrect: true, // Allow progression
           attemptNumber: currentAttempt,
           message: "Got it! A parent will help you with this one later.",
@@ -2474,7 +2481,7 @@ Does the child's answer meet the criteria?`
             });
           }
         }
-        await progressionEngine.recordLearningSignal(
+        if (!answeredByParent) await progressionEngine.recordLearningSignal(
           lesson.childId,
           "QUESTION_ATTEMPT",
           {
@@ -2501,6 +2508,8 @@ Does the child's answer meet the criteria?`
       const allowSkip = !isCorrect && currentAttempt >= 4;
       
       res.json({
+        answeredBy: answeredByParent ? "parent" : "child",
+        scored: !answeredByParent && priorChildAnswers === 0,
         isCorrect,
         attemptNumber: currentAttempt,
         message: isCorrect ? successMessage : failMessage,
@@ -2534,6 +2543,18 @@ Does the child's answer meet the criteria?`
         return res.status(403).json({ error: "Access denied" });
       }
       
+      // A parent preview leaves the lesson available for the child and records no progress.
+      if (req.session.userId) {
+        return res.json({
+          message: "Parent preview finished. Nothing was added to the child's progress.",
+          parentPreview: true,
+          completedBy: "parent",
+          scored: false,
+          pointsEarned: 0,
+          treasures: [],
+        });
+      }
+
       // Accuracy is the first try of each question, so retries neither raise nor lower it.
       const attempts = (await storage.getAttemptsForLesson(lessonId)).filter((a) => a.answeredBy !== "parent");
       const accuracy = lessonAccuracy(
@@ -3282,6 +3303,10 @@ Does the child's answer meet the criteria?`
         return res.status(403).json({ error: "Access denied" });
       }
 
+      if (req.session.userId) {
+        const { manualInterventionAction } = await import("./interventionEngine");
+        return res.json(manualInterventionAction(request));
+      }
       const { progressionEngine } = await import("./progressionEngine");
       await progressionEngine.recordLearningSignal(
         lesson.childId,
@@ -3816,6 +3841,8 @@ Does the child's answer meet the criteria?`
         }
       }
 
+      // Parent preview must not finish, skip, or start the child's daily activity.
+      if (req.session.userId) return res.json(queue);
       const { updateQueueItemStatus } = await import("./dailyQueueEngine");
       const updated = await updateQueueItemStatus(queueId, itemId, status, lessonInstanceId ?? undefined);
       

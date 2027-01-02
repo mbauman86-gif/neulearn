@@ -158,7 +158,11 @@ describe("Phase 0 fallbacks + real progress (fake OpenAI key)", () => {
     expect(startRes.status).toBe(200);
     const lessonId = startRes.body.lessonInstanceId;
 
-    const completeRes = await parent.post(`/api/adaptive/lessons/${lessonId}/complete`).send({});
+    // Only the child earns progress by completing a lesson.
+    const kid = await storage.getChildById(childId);
+    const child = request.agent(app);
+    expect((await child.post("/api/auth/child/login").send({ username: kid!.username, pin: "1234" })).status).toBe(200);
+    const completeRes = await child.post(`/api/adaptive/lessons/${lessonId}/complete`).send({});
     expect(completeRes.status).toBe(200);
 
     const summaryRes = await parent.get("/api/children/progress-summary");

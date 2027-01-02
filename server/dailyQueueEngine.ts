@@ -632,7 +632,7 @@ export async function startQueueItem(
     await storage.editDailyQueueItems(queueId, (items) =>
       items.map((i) =>
         i.id === itemId
-          ? { ...i, lessonInstanceId: lesson.id, status: "IN_PROGRESS" as const, startedBy }
+          ? { ...i, lessonInstanceId: lesson.id, status: startedBy === "parent" ? i.status : "IN_PROGRESS" as const, startedBy }
           : i,
       ),
     );
