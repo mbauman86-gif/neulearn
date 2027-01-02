@@ -1,5 +1,5 @@
 import { recordKidActivity, sessionSummary } from "./sessionTracker";
-import { gradeForSkillPicking } from "@shared/grade";
+import { gradeForSkillPicking, isOlderKidGrade } from "@shared/grade";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
@@ -1960,7 +1960,11 @@ CRITICAL REQUIREMENTS:
         ...lesson.assessment,
         questions: lesson.assessment.questions.map((q) => withHandsOnWording(withCountables(q))),
       };
-      res.json({ ...withKidFacingGoal(lesson), assessment, adaptation: adaptationHints(adaptState) });
+      // Grade 5 and up get a subject visual on the lesson intro. Younger children
+      // receive exactly the same response as before.
+      const viewer = await storage.getChildById(lesson.childId);
+      const olderVisual = viewer && isOlderKidGrade(viewer.grade) ? { olderKidVisual: true } : {};
+      res.json({ ...withKidFacingGoal(lesson), assessment, adaptation: adaptationHints(adaptState), ...olderVisual });
     } catch (error: any) {
       res.status(500).json({ error: error.message });
     }

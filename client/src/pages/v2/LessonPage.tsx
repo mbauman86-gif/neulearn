@@ -45,6 +45,7 @@ interface InterventionResponse {
 interface LessonInstance {
   id: string;
   childId: string;
+  olderKidVisual?: boolean;
   subject: string;
   title: string;
   goal?: string | null;
@@ -296,6 +297,7 @@ function Lesson({ lessonId }: { lessonId: string }) {
         subject={subject}
         title={kidSkillName(lesson.targetSkillName, lesson.subject, lesson.title)}
         picture={picture}
+        olderKidVisual={lesson.olderKidVisual === true ? { skillName: lesson.targetSkillName || lesson.title } : undefined}
         goal={lesson.goal ?? lesson.objective}
         show={{
           intro: lesson.teachPhase?.conceptExplanation ?? "",

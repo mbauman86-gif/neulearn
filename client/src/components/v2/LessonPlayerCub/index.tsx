@@ -18,6 +18,7 @@ import { ProgressChip, type LessonStep } from "../primitives/ProgressChip";
 import { ReadyAdvanceButton } from "../primitives/ReadyAdvanceButton";
 import { StuckButton } from "../primitives/StuckButton";
 import { LessonBackdrop } from "./LessonBackdrop";
+import { OlderLessonVisual } from "./OlderLessonVisual";
 
 export interface ShowStep {
   readonly instruction: string;
@@ -30,6 +31,8 @@ export interface LessonPlayerCubProps {
   readonly title: string;
   /** Name of the big picture beside the goal (art/Pictures). */
   readonly picture: string;
+  /** Set for children in grade 5 and up. Absent keeps the original picture. */
+  readonly olderKidVisual?: { readonly skillName: string };
   /** "Today you will learn to ..." */
   readonly goal: string;
   /** What Ari shows: a word about it, the example, its steps, and how it ends. */
@@ -67,15 +70,19 @@ function StepVisual({ visual }: { visual: string }) {
   );
 }
 
-function GoalStep({ title, picture, goal, onHear }: { title: string; picture: string; goal: string; onHear: () => void }) {
+function GoalStep({ title, picture, goal, onHear, subject, olderKidVisual }: { title: string; picture: string; goal: string; onHear: () => void; subject?: PlaceSubject; olderKidVisual?: { readonly skillName: string } }) {
   const { isTalking } = useNarration();
   return (
     <div className="flex flex-col items-center gap-4 sm:gap-6" data-testid="v2-lesson-goal">
       <div className="flex items-end justify-center">
         <AriCub mood={isTalking ? "talk" : "wave"} className="kp-sticker h-40 w-40 sm:h-64 sm:w-64" />
+        {olderKidVisual && subject ? (
+          <OlderLessonVisual subject={subject} skillName={olderKidVisual.skillName} />
+        ) : (
         <div className="h-48 w-48 sm:h-72 sm:w-72 rounded-full border-b-[10px] border-kp-sun-deep bg-kp-cream p-8 sm:p-12 shadow-xl animate-kp-pop">
           <Picture name={picture} />
         </div>
+        )}
       </div>
       <div className="flex max-w-3xl items-center gap-4 rounded-[36px] bg-kp-cream py-4 pl-4 pr-7 shadow-md">
         <KidButton label="Hear the goal again" tone="speaker" onClick={onHear} data-testid="v2-goal-replay">
@@ -181,7 +188,7 @@ export function LessonPlayerCub(props: LessonPlayerCubProps) {
 
       <main className="relative z-10 flex flex-1 flex-col items-center justify-center px-4 py-3" aria-label="Lesson">
         {currentStep === "goal" ? (
-          <GoalStep title={title} picture={picture} goal={goal} onHear={() => speak(goal, "replay")} />
+          <GoalStep title={title} picture={picture} goal={goal} onHear={() => speak(goal, "replay")} subject={props.olderKidVisual ? subject : undefined} olderKidVisual={props.olderKidVisual} />
         ) : currentStep === "show" ? (
           <ShowSteps
             show={show}
