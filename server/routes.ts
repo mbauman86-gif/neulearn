@@ -2034,9 +2034,11 @@ CRITICAL REQUIREMENTS:
         return res.status(403).json({ error: "Access denied" });
       }
       
-      if (req.session.userId) return res.json(lesson);
+      // A parent viewing as the child previews without writing.
+      if (isParentViewingAsChild(req)) return res.json(lesson);
       const updated = await storage.updateLessonInstanceStatus(req.params.lessonId, "IN_PROGRESS");
-      await recordKidActivity(lesson.childId, "child");
+      // Only the child's own start counts as the child's activity; a parent's never does.
+      if (req.session.childId) await recordKidActivity(lesson.childId, "child");
       res.json(updated);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -2073,13 +2075,14 @@ CRITICAL REQUIREMENTS:
         return res.status(400).json({ error: "Invalid progressState" });
       }
       
-      if (req.session.userId) return res.json(lesson);
+      // A parent viewing as the child previews without saving the child's resume point.
+      if (isParentViewingAsChild(req)) return res.json(lesson);
       const updated = await storage.saveLessonProgress(
         req.params.lessonId,
         progressStepIndex,
         progressState
       );
-      
+
       res.json(updated);
     } catch (error: any) {
       console.error("Error saving lesson progress:", error);
@@ -3370,21 +3373,22 @@ Does the child's answer meet the criteria?`
         return res.status(403).json({ error: "Access denied" });
       }
 
-      if (req.session.userId) {
-        const { manualInterventionAction } = await import("./interventionEngine");
-        return res.json(manualInterventionAction(request));
-      }
-      const { progressionEngine } = await import("./progressionEngine");
-      await progressionEngine.recordLearningSignal(
-        lesson.childId,
-        request === "stuck" ? "MANUAL_STUCK" : "MANUAL_BREAK",
-        {
-          lessonInstanceId: lesson.id,
-          expressedFrustration: request === "stuck",
-        },
-      );
-
       const { manualInterventionAction } = await import("./interventionEngine");
+      // A parent viewing as the child gets the same kind action, but nothing is recorded.
+      if (isParentViewingAsChild(req)) return res.json(manualInterventionAction(request));
+      // Only the child's own stuck/break is recorded as the child's signal.
+      if (req.session.childId) {
+        const { progressionEngine } = await import("./progressionEngine");
+        await progressionEngine.recordLearningSignal(
+          lesson.childId,
+          request === "stuck" ? "MANUAL_STUCK" : "MANUAL_BREAK",
+          {
+            lessonInstanceId: lesson.id,
+            expressedFrustration: request === "stuck",
+          },
+        );
+      }
+
       res.json(manualInterventionAction(request));
     } catch (error: any) {
       console.error("Error in /api/intervention/manual:", error);
@@ -3915,8 +3919,11 @@ Does the child's answer meet the criteria?`
         }
       }
 
-      // Parent preview must not finish, skip, or start the child's daily activity.
-      if (req.session.userId) return res.json(queue);
+      // A parent viewing as the child previews the queue without advancing it, and an
+      // ordinary parent cannot advance it either: only the child records their own daily
+      // activity, so it is never recorded as the child's by a parent.
+      if (isParentViewingAsChild(req)) return res.json(queue);
+      if (!req.session.childId) return res.json(queue);
       const { updateQueueItemStatus } = await import("./dailyQueueEngine");
       const updated = await updateQueueItemStatus(queueId, itemId, status, lessonInstanceId ?? undefined);
       
