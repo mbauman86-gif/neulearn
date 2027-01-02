@@ -601,3 +601,34 @@
 .parent-preview-content .min-h-\[100dvh\] {
   min-height: calc(100dvh - 72px);
 }
+
+/* Narrow lessons give the five stepping stones their own row below the Bible button. */
+@media (max-width: 500px) {
+  .lesson-header {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .lesson-header > [data-testid="v2-progress-chip"] {
+    align-self: center;
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+  .lesson-header-faith {
+    align-self: flex-end;
+    margin-right: 12px;
+  }
+  .lesson-header-faith:not(:has([data-testid="v2-faith-lens"])) {
+    display: none;
+  }
+}
+@media (max-width: 500px) {
+  .lesson-header [data-testid^="v2-progress-segment-"] {
+    flex-shrink: 0;
+  }
+}
+@media (max-width: 340px) {
+  .lesson-header {
+    padding-left: 0;
+    padding-right: 0;
+  }
+}

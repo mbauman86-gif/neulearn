@@ -173,10 +173,10 @@ export function LessonPlayerCub(props: LessonPlayerCubProps) {
     <div className="kp-root relative flex min-h-[100dvh] flex-col font-kp text-kp-ink" data-testid="v2-lesson-player-cub" data-step={currentStep}>
       <LessonBackdrop subject={subject} />
       {currentStep !== "done" && (
-        <header className="relative z-20 flex items-start justify-between px-[3px] pt-2 sm:px-6">
+        <header className="lesson-header relative z-20 flex items-start justify-between px-[3px] pt-2 sm:px-6" data-testid="v2-lesson-header">
           <ProgressChip currentStep={currentStep} onStepTap={props.onStepTap} />
           {faithLens && (
-            <div className="pt-2">
+            <div className="lesson-header-faith shrink-0 pt-2">
               <FaithLensButton
                 content={faithLens}
                 mode={props.faithMode}
