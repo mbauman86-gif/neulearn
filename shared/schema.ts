@@ -2386,3 +2386,17 @@ export type SiblingChallengeData = {
 
 export type SiblingPair = typeof siblingPairs.$inferSelect;
 export type SiblingChallenge = typeof siblingChallenges.$inferSelect;
+
+// Kid sessions (NL-11 step 2, KR5). One row per stretch of play by the child.
+// A new session starts when the child plays more than 30 minutes after the last
+// recorded play. Play while a parent is viewing as the child is never recorded.
+export const childSessions = pgTable("child_sessions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  childId: varchar("child_id").notNull().references(() => children.id, { onDelete: "cascade" }),
+  startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+  lastActivityAt: timestamp("last_activity_at", { withTimezone: true }).notNull().defaultNow(),
+  activityCount: integer("activity_count").notNull().default(1),
+}, (t) => ({
+  childIdx: index("child_sessions_child_idx").on(t.childId, t.lastActivityAt),
+}));
+export type ChildSession = typeof childSessions.$inferSelect;

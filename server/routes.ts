@@ -1,3 +1,4 @@
+import { recordKidActivity, sessionSummary } from "./sessionTracker";
 import { gradeForSkillPicking } from "@shared/grade";
 import type { Express } from "express";
 import { createServer, type Server } from "http";
@@ -160,6 +161,20 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Ari's Island: places, going further, treasures, challenges, parent play summary.
   app.use(worldRouter);
   app.use(siblingRouter);
+
+  // Kid sessions (NL-11 step 2): sessions this week and the last 4 weeks, per child.
+  // Only the parent who owns the child can see it.
+  app.get("/api/parent/children/:childId/sessions", requireAuth, async (req: any, res) => {
+    try {
+      const parentId = req.session.userId;
+      if (!parentId) return res.status(403).json({ error: "Parent access only" });
+      const child = await storage.getChildById(req.params.childId);
+      if (!child || child.parentId !== parentId) return res.status(403).json({ error: "Not your child" });
+      res.json(await sessionSummary(child.id));
+    } catch (error: any) {
+      res.status(500).json({ error: error.message });
+    }
+  });
   app.use(masteryRouter);
 
   // Lightweight public feature-flag probe so the client can hide gated surfaces
@@ -1966,6 +1981,7 @@ CRITICAL REQUIREMENTS:
       }
       
       const updated = await storage.updateLessonInstanceStatus(req.params.lessonId, "IN_PROGRESS");
+      await recordKidActivity(lesson.childId, req.session.userId ? "parent" : "child");
       res.json(updated);
     } catch (error: any) {
       res.status(500).json({ error: error.message });
@@ -2292,6 +2308,8 @@ Does the child's answer meet the criteria?`
       const currentAttempt = attemptCount + 1;
       // Round 6: a parent viewing as the child can answer, but those answers are never scored.
       const answeredByParent = !!req.session.userId;
+      // Kid sessions (NL-11): a child's answer counts as play; a parent viewing as the child does not.
+      if (!answeredByParent) await recordKidActivity(lesson.childId, "child");
       const priorChildAnswers = (await storage.getAttemptsForLesson(lessonId))
         .filter((a) => a.questionId === questionId && a.answeredBy !== "parent").length;
       const handsOn = (question as { activity?: HandsOnActivity }).activity;

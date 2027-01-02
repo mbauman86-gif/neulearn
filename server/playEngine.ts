@@ -1,4 +1,5 @@
-import { isOlderKidGrade } from "@shared/grade";
+import { gradeForSkillPicking, isOlderKidGrade } from "@shared/grade";
+import { middleSchoolQuestions } from "@shared/middleSchoolCurriculum";
 import { storage } from "./storage";
 import { adaptiveEngine } from "./adaptiveEngine";
 import { fallbackCheckForDifficulty, FALLBACK_SETS } from "./difficultyQuestions";
@@ -299,7 +300,30 @@ export class PlayEngine {
         return true;
       });
     const olderHard = older && levels.every((l) => l.nudged === "hard");
-    const pool = olderHard ? usable(builtIn) : [...usable(practiced), ...usable(builtIn)];
+    let pool = olderHard ? usable(builtIn) : [...usable(practiced), ...usable(builtIn)];
+
+    // Grades 6 to 8 (NL-11 step 2): race questions come from the child's own grade's
+    // skills, at the child's current difficulty for each subject, instead of the
+    // general older-kid sets. Practiced questions from those skills come first.
+    const raceGrade = child ? gradeForSkillPicking(child.grade) : "";
+    if (raceGrade === "6" || raceGrade === "7" || raceGrade === "8") {
+      const allSkills = await storage.getAllSkills();
+      const gradeSkills = allSkills.filter((sk) => sk.gradeLevel === raceGrade);
+      const middleNames = new Set(gradeSkills.map((sk) => sk.name));
+      const middleBuiltIn = gradeSkills.flatMap((sk) => {
+        const i = subjects.indexOf(sk.subject);
+        const level = i >= 0 ? levels[i].nudged : "hard";
+        return middleSchoolQuestions(sk.name, level, roundNumber) ?? [];
+      });
+      if (middleBuiltIn.length > 0) {
+        const practicedMiddle = lessons
+          .filter((l) => l.targetSkillName && middleNames.has(l.targetSkillName))
+          .flatMap((l) => l.assessment?.questions ?? [])
+          .filter((q) => !String(q.questionId ?? "").startsWith("hands-"));
+        seen.clear();
+        pool = [...usable(practicedMiddle), ...usable(middleBuiltIn)];
+      }
+    }
 
     // Walk through the pool a round at a time, so rounds in a row ask different things.
     const start = (roundNumber * CHALLENGE_LENGTH) % pool.length;

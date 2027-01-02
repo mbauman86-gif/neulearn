@@ -1,3 +1,4 @@
+import { recordKidActivity } from "../../sessionTracker";
 import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage";
@@ -50,11 +51,15 @@ const startSchema = z.object({ siblingId: z.string().min(1).max(100), kind: z.en
 
 siblingRouter.post("/api/siblings/:childId/challenges", requireAuth, forChild("start", async (req, res, childId) => {
   const { siblingId, kind } = startSchema.parse(req.body);
-  res.json(await siblingEngine.start(childId, siblingId, kind, actorOf(req)));
+  const started = await siblingEngine.start(childId, siblingId, kind, actorOf(req));
+  await recordKidActivity(childId, actorOf(req));
+  res.json(started);
 }));
 
 siblingRouter.post("/api/siblings/:childId/challenges/:id/play", requireAuth, forChild("play", async (req, res, childId) => {
-  res.json(await siblingEngine.play(childId, req.params.id, actorOf(req)));
+  const played = await siblingEngine.play(childId, req.params.id, actorOf(req));
+  await recordKidActivity(childId, actorOf(req));
+  res.json(played);
 }));
 
 const finishSchema = z.object({
@@ -63,7 +68,9 @@ const finishSchema = z.object({
 
 siblingRouter.post("/api/siblings/:childId/challenges/:id/finish", requireAuth, forChild("finish", async (req, res, childId) => {
   const { answers } = finishSchema.parse(req.body);
-  res.json(await siblingEngine.finish(childId, req.params.id, answers, actorOf(req)));
+  const finished = await siblingEngine.finish(childId, req.params.id, answers, actorOf(req));
+  await recordKidActivity(childId, actorOf(req));
+  res.json(finished);
 }));
 
 siblingRouter.get("/api/siblings/:childId/challenges/:id", requireAuth, forChild("result", async (req, res, childId) => {

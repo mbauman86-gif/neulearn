@@ -1,3 +1,4 @@
+import { recordKidActivity } from "../../sessionTracker";
 import { Router } from "express";
 import { z } from "zod";
 import { storage } from "../../storage";
@@ -98,7 +99,9 @@ const startChallengeSchema = z.object({ source: z.enum(["flag", "offer"]).defaul
 
 worldRouter.post("/api/world/:childId/challenge", requireAuth, forChild("start challenge", async (req, res, childId) => {
   const { source } = startChallengeSchema.parse(req.body ?? {});
-  res.json(await playEngine.startChallenge(childId, source, actorOf(req)));
+  const started = await playEngine.startChallenge(childId, source, actorOf(req));
+  await recordKidActivity(childId, actorOf(req));
+  res.json(started);
 }));
 
 // Strict on purpose: a score sent by the client is refused, not ignored.
@@ -113,6 +116,7 @@ worldRouter.post("/api/world/:childId/challenge/:id/finish", requireAuth, forChi
   const { answers } = finishChallengeSchema.parse(req.body);
   const outcome = await playEngine.finishChallenge(childId, req.params.id, answers);
   if (actorOf(req) === "child") await refreshMotivation(childId);
+  await recordKidActivity(childId, actorOf(req));
   res.json(outcome);
 }));
 

@@ -14,6 +14,32 @@ import { curriculumStrands, skills, skillEdges, yearEndGoals } from "@shared/sch
 import { eq } from "drizzle-orm";
 import { MIDDLE_SCHOOL_SKILLS, MIDDLE_YEAR_END_GOALS, type SkillRef } from "@shared/middleSchoolCurriculum";
 
+
+const ref = (subject: string, gradeLevel: string, name: string): SkillRef => ({ subject, gradeLevel, name });
+
+/**
+ * K to 3 year-end goals were stored with no required skills, so they always read 0%.
+ * Each goal links to the skills of its subject and grade that match it (NL-11 step 2).
+ * Only goals whose required skills are still empty are updated.
+ */
+export const EARLY_GOAL_SKILLS: Array<{ grade: string; subject: string; title: string; skills: SkillRef[] }> = [
+  { grade: "K", subject: "MATH", title: "Count to 100 fluently", skills: ["Count to 10", "Count to 20", "Count to 50", "Count to 100", "Count Objects to 10", "Count Objects to 20", "Count Forward"].map((n) => ref("MATH", "K", n)) },
+  { grade: "K", subject: "MATH", title: "Add and subtract within 10", skills: ["Addition within 5", "Subtraction within 5", "Addition within 10", "Subtraction within 10", "Ways to Make 10", "Make 10", "Add and Subtract within 5"].map((n) => ref("MATH", "K", n)) },
+  { grade: "K", subject: "READING", title: "Know all letter sounds", skills: ["Letter-Sound Correspondence", "Consonant Sounds", "Short Vowel Sounds", "Letter Names"].map((n) => ref("READING", "K", n)) },
+  { grade: "K", subject: "READING", title: "Read emergent reader texts", skills: ["Read Emergent Texts", "Emergent Reader Behaviors", "CVC Word Reading", "CVC Words", "Sight Words (Level 1)"].map((n) => ref("READING", "K", n)) },
+  { grade: "K", subject: "CHARACTER", title: "Show kindness and self-control", skills: ["Showing Kindness", "Kind Words", "Sharing with Others", "Helping Others", "Including Others"].map((n) => ref("CHARACTER", "K", n)) },
+  { grade: "1", subject: "MATH", title: "Add and subtract within 20 fluently", skills: ["Addition within 20", "Subtraction within 20", "Add within 20", "Subtract within 20", "Fluency within 10", "Addition within 10 Fluency", "Subtraction within 10 Fluency"].map((n) => ref("MATH", "1", n)) },
+  { grade: "1", subject: "MATH", title: "Understand place value", skills: ["Tens and Ones", "Compare Two-Digit Numbers", "Add Tens", "Count to 120"].map((n) => ref("MATH", "1", n)) },
+  { grade: "1", subject: "READING", title: "Read grade-level text fluently", skills: ["Oral Reading Fluency", "Read with Accuracy", "Read with Expression"].map((n) => ref("READING", "1", n)) },
+  { grade: "1", subject: "READING", title: "Decode words with common patterns", skills: ["Consonant Blends", "Consonant Digraphs", "Digraphs", "Final -e Pattern", "Long Vowel Patterns", "Vowel Teams", "digraph_sh", "digraph_ch", "digraph_th"].map((n) => ref("READING", "1", n)) },
+  { grade: "1", subject: "CHARACTER", title: "Practice honesty and patience", skills: ["Telling the Truth", "Patience", "Admitting Mistakes", "Keeping Promises"].map((n) => ref("CHARACTER", "1", n)) },
+  { grade: "2", subject: "MATH", title: "Add and subtract within 100 fluently", skills: ["Fluently Add within 100", "Fluency within 100", "Add Two-Digit Numbers", "Subtract Two-Digit Numbers", "Fluency within 20"].map((n) => ref("MATH", "2", n)) },
+  { grade: "2", subject: "MATH", title: "Understand foundations of multiplication", skills: ["Arrays", "Arrays and Repeated Addition", "Repeated Addition", "Equal Groups", "Odd and Even"].map((n) => ref("MATH", "2", n)) },
+  { grade: "3", subject: "MATH", title: "Understand fractions as numbers", skills: ["Understand Fractions", "Fractions on Number Line", "Equivalent Fractions", "Compare Fractions"].map((n) => ref("MATH", "3", n)) },
+  { grade: "3", subject: "MATH", title: "Master multiplication and division facts", skills: ["Multiplication Concept", "Multiply by 2, 5, 10", "Multiply by 3, 4, 6", "Multiply by 7, 8, 9", "Division Concept", "Division Facts within 100"].map((n) => ref("MATH", "3", n)) },
+];
+
+
 const key = (r: { subject: string; gradeLevel?: string; grade?: string; name?: string; title?: string }) =>
   `${r.subject}|${r.gradeLevel ?? r.grade}|${r.name ?? r.title}`;
 
@@ -109,6 +135,19 @@ export async function seedMiddleSchoolCurriculum(): Promise<{ skills: number; go
     } else if ((existing.requiredSkillIds ?? []).length === 0 && required.length > 0) {
       await db.update(yearEndGoals).set({ requiredSkillIds: required }).where(eq(yearEndGoals.id, existing.id));
     }
+  }
+
+  // K to 3 goals: link to real skills, only when still empty.
+  const goalsNow = await db.select().from(yearEndGoals);
+  for (const link of EARLY_GOAL_SKILLS) {
+    const goal = goalsNow.find((g) => g.grade === link.grade && g.subject === link.subject && g.title === link.title);
+    if (!goal || (goal.requiredSkillIds ?? []).length > 0) continue;
+    const ids = Array.from(
+      new Set(link.skills.map((p) => skillIds.get(key(p))).filter((x): x is string => !!x)),
+    );
+    if (ids.length === 0) continue;
+    await db.update(yearEndGoals).set({ requiredSkillIds: ids }).where(eq(yearEndGoals.id, goal.id));
+    result.goals++;
   }
 
   return result;

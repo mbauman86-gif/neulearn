@@ -1,4 +1,5 @@
 import { storage } from "./storage";
+import { recordKidActivity } from "./sessionTracker";
 import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema";
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
@@ -620,7 +621,10 @@ export async function startQueueItem(
     const queue = await storage.getDailyQueueById(queueId);
     const item = queue?.items.find((i) => i.id === itemId);
     if (!queue || !item) return null;
-    if (item.lessonInstanceId) return { lessonInstanceId: item.lessonInstanceId, resumed: true };
+    if (item.lessonInstanceId) {
+      await recordKidActivity(queue.childId, startedBy);
+      return { lessonInstanceId: item.lessonInstanceId, resumed: true };
+    }
     if (!item.skillId || !item.subject) return null;
 
     const lesson = await adaptiveEngine.buildLessonInstance(queue.childId, item.subject, item.skillId);
@@ -631,6 +635,8 @@ export async function startQueueItem(
           : i,
       ),
     );
+    // Kid sessions (NL-11): a child starting a lesson or activity counts as play.
+    await recordKidActivity(queue.childId, startedBy);
     return { lessonInstanceId: lesson.id, resumed: false };
   });
 }
