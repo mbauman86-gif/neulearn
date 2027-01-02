@@ -17,6 +17,7 @@ import {
 import { z } from "zod";
 import { fallbackCheckForDifficulty, pickBankTierForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
 import { middleSchoolQuestions, middleSchoolSkillByName } from "@shared/middleSchoolCurriculum";
+import { k2Questions } from "@shared/k2Curriculum";
 import { buildLessonGoal, collapseDoubledLearn, kidFacingLessonGoal } from "@shared/lessonGoal";
 
 // Using Replit's AI Integrations service for OpenAI-compatible API access
@@ -292,7 +293,7 @@ export class AdaptiveEngine {
     const olderHardParent =
       isOlderKidGrade(child.grade) && difficulty === "hard" && (subject === "MATH" || subject === "READING");
     const assessment = {
-      questions: middleSchoolQuestions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, subject)) ?? (olderHardParent
+      questions: k2Questions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, subject)) ?? middleSchoolQuestions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, subject)) ?? (olderHardParent
         ? fallbackCheckForDifficulty(
             subject,
             targetSkillName,
@@ -446,7 +447,7 @@ export class AdaptiveEngine {
       isOlderKidGrade(child.grade) && difficulty === "hard" && (chosenSubject === "MATH" || chosenSubject === "READING");
     const bankTier = olderHard ? null : pickBankTierForDifficulty(template?.assessmentBank, difficulty);
     const assessment = {
-      questions: middleSchoolQuestions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, chosenSubject)) ?? (olderHard
+      questions: k2Questions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, chosenSubject)) ?? middleSchoolQuestions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, chosenSubject)) ?? (olderHard
         ? fallbackCheckForDifficulty(
             chosenSubject,
             targetSkillName,
@@ -1069,7 +1070,9 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
             isOlderKidGrade(params.grade),
           );
     // Grades 6 to 8 skills carry their own built-in questions at every difficulty.
-    const middleQuestions = middleSchoolQuestions(params.targetSkillName, params.difficulty, params.questionSet);
+    // K to 2 skills (NL-17): their own built-in questions, ahead of template banks.
+    const k2 = k2Questions(params.targetSkillName, params.difficulty, params.questionSet);
+    const middleQuestions = k2 ?? middleSchoolQuestions(params.targetSkillName, params.difficulty, params.questionSet);
     const middleSkill = middleSchoolSkillByName(params.targetSkillName);
 
     // Faith body policy by mode:
