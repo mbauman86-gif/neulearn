@@ -21,17 +21,13 @@ function roundText(r: AnswerRound, name: string): string {
   return `${said} Not right after ${count(r.tries, "try").replace("trys", "tries")}${r.skipped ? ", then skipped" : ""}.`;
 }
 
-function byDay(history: LessonEvidence[]) {
-  const days = new Map<string, { at: string; right: number; total: number }>();
-  for (const l of history) {
-    if (l.firstTryTotal === 0) continue;
-    const key = new Date(l.at).toDateString();
-    const d = days.get(key) ?? { at: l.at, right: 0, total: 0 };
-    d.right += l.firstTryRight;
-    d.total += l.firstTryTotal;
-    days.set(key, d);
-  }
-  return Array.from(days.values());
+function byDay(data: SkillEvidence) {
+  return (data.breakdown?.days ?? []).map((d) => ({
+    ...d,
+    at: d.day + "T12:00:00",
+    right: d.firstTryRight,
+    total: d.firstTryTotal,
+  }));
 }
 
 function Lesson({ lesson, name, open }: { lesson: LessonEvidence; name: string; open: boolean }) {
@@ -43,7 +39,7 @@ function Lesson({ lesson, name, open }: { lesson: LessonEvidence; name: string; 
         <span className="text-sm font-medium">{when}</span>
         <span className="block text-xs text-muted-foreground">
           {facts.join(", ")}
-          {lesson.firstTryTotal > 0 && `. ${lesson.firstTryRight} of ${lesson.firstTryTotal} right on the first try`}
+          {lesson.firstTryTotal > 0 && `. ${lesson.firstTryRight} of ${lesson.firstTryTotal} first answers by ${name} right`}
         </span>
       </summary>
       <ol className="space-y-3 border-t px-3 py-3">
@@ -68,6 +64,60 @@ function Lesson({ lesson, name, open }: { lesson: LessonEvidence; name: string; 
   );
 }
 
+function Breakdown({ data }: { data: SkillEvidence }) {
+  const b = data.breakdown;
+  if (!b || data.id.startsWith("activity-")) return null;
+  const t = data.totals;
+  const total = t.firstTryTotal + b.finishedLessons;
+  const right = t.firstTryRight + b.finishedRight;
+  const matches = total === b.levelTotal && right === b.levelRight;
+  const rows = [
+    {
+      label: "First answers by " + data.childName,
+      value: t.firstTryTotal > 0 ? t.firstTryRight + " of " + t.firstTryTotal + " right" : "None yet",
+      help: "Each question counts once per lesson. The lesson history lists " + count(t.questions, "question") + ", including any that only a parent answered or that were skipped.",
+    },
+    {
+      label: "Finished lessons",
+      value: b.finishedLessons > 0 ? b.finishedRight + " of " + b.finishedLessons + " right" : "None yet",
+      help: "Each finished lesson adds one result. It counts as right when at least 70% of its questions were right on the first try.",
+    },
+    {
+      label: "Combined results used for the checklist",
+      value: b.levelTotal > 0 ? b.levelRight + " of " + b.levelTotal + " right" : "None yet",
+      help: matches
+        ? t.firstTryTotal + " first " + (t.firstTryTotal === 1 ? "answer" : "answers") + " + " + count(b.finishedLessons, "finished lesson") + " = " + count(total, "result") + ". Right: " + t.firstTryRight + " + " + b.finishedRight + " = " + right + "."
+        : "The lessons below show " + right + " of " + total + " right. The saved level count is " + b.levelRight + " of " + b.levelTotal + ". The difference can come from mastery checks, older records or earlier parent previews. The checklist uses the saved count.",
+    },
+    {
+      label: "Practice days shown below",
+      value: count(b.days.length, "day"),
+      help: b.days.length === b.levelDays
+        ? "The checklist counts the same number of days. Parent answers on their own do not add a day."
+        : "The checklist counts " + count(b.levelDays, "saved practice day") + ". The difference can come from older records or earlier parent previews.",
+    },
+  ];
+  return (
+    <Card data-testid="evidence-breakdown">
+      <CardHeader className="pb-2"><CardTitle className="text-base">How these numbers add up</CardTitle></CardHeader>
+      <CardContent className="space-y-3">
+        <dl className="divide-y">
+          {rows.map((row) => (
+            <div key={row.label} className="py-2 text-sm">
+              <dt className="font-medium">{row.label}</dt>
+              <dd className="font-semibold">{row.value}</dd>
+              <dd className="text-xs text-muted-foreground">{row.help}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-xs text-muted-foreground" data-testid="evidence-excluded">
+          Not counted: {b.laterAnswers} {b.laterAnswers === 1 ? "retry or repeated answer" : "retries or repeated answers"}, and {count(b.parentAnswers, "parent answer")}.
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export default function SkillEvidencePage() {
   const { childId, skillId } = useParams<{ childId: string; skillId: string }>();
   const [all, setAll] = useState(false);
@@ -89,7 +139,7 @@ export default function SkillEvidencePage() {
   if (error || !data) return <div className="max-w-3xl mx-auto px-4 py-8 space-y-4">{back}<p>We could not load this skill.</p></div>;
 
   const name = data.childName;
-  const days = byDay(data.history);
+  const days = byDay(data);
   const newest = [...data.history].reverse();
   const shown = all ? newest : newest.slice(0, 5);
   const stepAt = STEPS.indexOf(data.verdict);
@@ -123,6 +173,8 @@ export default function SkillEvidencePage() {
           )}
         </CardContent>
       </Card>
+
+      <Breakdown data={data} />
 
       {!data.id.startsWith("activity-") && <Card data-testid="evidence-rule">
         <CardHeader className="pb-2"><CardTitle className="text-base">{data.rule.heading}</CardTitle></CardHeader>
@@ -160,21 +212,25 @@ export default function SkillEvidencePage() {
       ) : (
         <>
           <Card data-testid="evidence-over-time">
-            <CardHeader className="pb-2"><CardTitle className="text-base">Right on the first try, day by day</CardTitle></CardHeader>
+            <CardHeader className="pb-2"><CardTitle className="text-base">Practice day by day</CardTitle></CardHeader>
             <CardContent className="space-y-3">
               <p className="text-sm" data-testid="evidence-totals">
-                {count(data.totals.lessons, "lesson")}, {count(data.totals.questions, "question")}, {count(data.totals.answers, "answer")} in all.
-                {data.totals.firstTryTotal > 0 && ` ${data.totals.firstTryRight} of ${data.totals.firstTryTotal} questions were right on the first try.`}
+                Across {count(days.length, "practice day")}: {data.totals.firstTryRight} of {data.totals.firstTryTotal} first answers by {name} were right.
+                Finished lessons: {data.breakdown?.finishedRight ?? 0} of {data.breakdown?.finishedLessons ?? 0} counted as right.
               </p>
-              {days.length === 0 && <p className="text-sm text-muted-foreground">No answers have been recorded yet.</p>}
-              <ul className="space-y-2">
+              <p className="text-xs text-muted-foreground">Daily practice uses one fixed day boundary (midnight UTC) so that the chart and the checklist agree. Lesson times below are shown in your local time, so a late evening lesson may appear under the next day.</p>
+              {days.length === 0 && <p className="text-sm text-muted-foreground">No practice days have been recorded yet.</p>}
+              <ul className="space-y-3">
                 {days.map((d) => (
-                  <li key={d.at} className="flex items-center gap-3 text-sm" data-testid="evidence-day">
-                    <span className="w-14 shrink-0 text-muted-foreground">{dayLabel(d.at)}</span>
-                    <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
-                      <span className="block h-full rounded-full bg-primary" style={{ width: `${(d.right / d.total) * 100}%` }} />
-                    </span>
-                    <span className="w-16 shrink-0 text-right">{d.right} of {d.total}</span>
+                  <li key={d.day} className="space-y-1 text-sm" data-testid="evidence-day">
+                    <div className="flex items-center gap-3">
+                      <span className="w-14 shrink-0 text-muted-foreground">{dayLabel(d.at)}</span>
+                      <span className="h-2.5 flex-1 overflow-hidden rounded-full bg-muted" aria-hidden>
+                        <span className="block h-full rounded-full bg-primary" style={{ width: (d.total > 0 ? (d.right / d.total) * 100 : 0) + "%" }} />
+                      </span>
+                      <span className="w-16 shrink-0 text-right">{d.right} of {d.total}</span>
+                    </div>
+                    <p className="text-xs text-muted-foreground">First answers by {name}: {d.right} of {d.total} right. Finished lessons: {d.finishedRight} of {d.finishedLessons} counted as right.</p>
                   </li>
                 ))}
               </ul>

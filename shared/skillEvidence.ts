@@ -70,7 +70,27 @@ export interface LessonEvidence {
   answers: number;
 }
 
+export interface EvidenceDay {
+  day: string;
+  firstTryRight: number;
+  firstTryTotal: number;
+  finishedLessons: number;
+  finishedRight: number;
+}
+
+export interface EvidenceBreakdown {
+  finishedLessons: number;
+  finishedRight: number;
+  laterAnswers: number;
+  parentAnswers: number;
+  levelTotal: number;
+  levelRight: number;
+  levelDays: number;
+  days: EvidenceDay[];
+}
+
 export interface SkillEvidence extends SkillSummary {
+  breakdown?: EvidenceBreakdown;
   childName: string;
   description: string | null;
   sentence: string;

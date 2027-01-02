@@ -7,10 +7,12 @@ import {
   type ChildSkillProgress, type LessonAttempt, type LessonInstance, type Skill,
 } from "@shared/schema";
 import { correctedProgressFor, isParentAnswer } from "./honest";
+import { lessonAccuracy } from "../../lessonAccuracy";
+import { isTappable } from "@shared/answerMatch";
 import { describeHandsOnAnswer, withHandsOnWording, type HandsOnActivity } from "@shared/handsOn";
 import { KID_SKILL_NAMES } from "@shared/kidSkillNames";
 import type {
-  AnswerRound, LessonEvidence, QuestionEvidence, RuleCheck, SkillEvidence, SkillList, SkillRule, SkillSummary, SkillVerdict,
+  AnswerRound, EvidenceBreakdown, EvidenceDay, LessonEvidence, QuestionEvidence, RuleCheck, SkillEvidence, SkillList, SkillRule, SkillSummary, SkillVerdict,
 } from "@shared/skillEvidence";
 
 // Read-only view of the existing mastery gates. These numbers mirror
@@ -124,10 +126,10 @@ function checksFor(p: ChildSkillProgress | undefined, g: Gate): RuleCheck[] {
   const days = p?.practiceDaysCount ?? 0;
   const rate = results > 0 ? right / results : 0;
   return [
-    { label: "Scored answers", have: String(results), need: `at least ${g.results}`, met: results >= g.results, help: "Only the first answer to each question counts. Retries and questions asked again are shown below but not scored. Each finished lesson adds one more." },
-    { label: "Share right", have: results > 0 ? `${right} of ${results} (${pct(rate)})` : "0", need: `at least ${pct(g.rate)}`, met: results > 0 && rate >= g.rate, help: "A finished lesson counts as right when at least 70% of its questions were right on the first try." },
-    { label: "Days practiced", have: String(days), need: `at least ${g.days}`, met: days >= g.days },
-    { label: "Lesson variety", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety, help: "Goes up by one for each different lesson. The same lesson never counts twice." },
+    { label: "Results counted toward this level", have: String(results), need: `at least ${g.results}`, met: results >= g.results, help: "First answers plus one result for each finished lesson. Retries and questions asked again, skips and parent answers do not count." },
+    { label: "Counted results that were right", have: results > 0 ? `${right} of ${results} (${pct(rate)})` : "0", need: `at least ${pct(g.rate)}`, met: results > 0 && rate >= g.rate, help: "Two different rules apply. To reach this level, at least " + pct(g.rate) + " of all counted results must be right. One finished lesson adds a right result when at least 70% of its own questions were right on the first try." },
+    { label: "Days counted toward this level", help: "Each day counts once, however many questions or lessons were done that day.", have: String(days), need: `at least ${g.days}`, met: days >= g.days },
+    { label: "Different lessons", have: String(variety), need: `at least ${g.variety}`, met: variety >= g.variety, help: "Goes up by one for each different lesson. The same lesson never counts twice." },
   ];
 }
 
@@ -154,13 +156,15 @@ function ruleFor(verdict: SkillVerdict, p: ChildSkillProgress | undefined): Skil
   return { heading: "What it takes to reach Practicing", checks: checksFor(p, PRACTICING), notes: NOTES };
 }
 
-function sentenceFor(name: string, verdict: SkillVerdict, p: ChildSkillProgress | undefined, linked: boolean, totals: SkillEvidence["totals"]): string {
-  const days = p && p.practiceDaysCount > 0 ? `, on ${plural(p.practiceDaysCount, "day")}` : "";
+function sentenceFor(name: string, verdict: SkillVerdict, p: ChildSkillProgress | undefined, linked: boolean, totals: SkillEvidence["totals"], b: EvidenceBreakdown): string {
+  const practice = " Practice days: " + b.days.length + ".";
   const facts = totals.firstTryTotal > 0
-    ? `${name} got ${totals.firstTryRight} of ${plural(totals.firstTryTotal, "question")} right on the first try${days}.`
-    : p && p.attemptCount > 0
-      ? `${name} got ${p.successCount} of ${plural(p.attemptCount, "scored answer")} right${days}.`
-      : "";
+    ? name + " got " + totals.firstTryRight + " of " + plural(totals.firstTryTotal, "question") + " right on the first try. Finished lessons: " + b.finishedLessons + "." + practice
+    : b.days.length > 0
+      ? name + " finished " + plural(b.finishedLessons, "lesson") + "." + practice
+      : p && p.attemptCount > 0
+        ? b.levelRight + " of " + plural(b.levelTotal, "recorded result") + " were right."
+        : "";
   switch (verdict) {
     case "not_started": return `${name} has not started this skill yet, so there is nothing to judge.`;
     case "learning": return `${name} is still learning this skill. ${facts}`;
@@ -173,7 +177,59 @@ function sentenceFor(name: string, verdict: SkillVerdict, p: ChildSkillProgress 
   }
 }
 
+interface RawLessons {
+  lessons: LessonInstance[];
+  attempts: Map<string, LessonAttempt[]>;
+}
+
+function breakdownFor(raw: RawLessons, p: ChildSkillProgress | undefined): EvidenceBreakdown {
+  const days = new Map<string, EvidenceDay>();
+  const get = (d: Date) => {
+    // Same UTC day boundary as the mastery engine.
+    const key = d.toISOString().slice(0, 10);
+    if (!days.has(key)) days.set(key, { day: key, firstTryRight: 0, firstTryTotal: 0, finishedLessons: 0, finishedRight: 0 });
+    return days.get(key)!;
+  };
+  let finishedLessons = 0, finishedRight = 0, laterAnswers = 0, parentAnswers = 0;
+  for (const lesson of raw.lessons) {
+    const list = raw.attempts.get(lesson.id) ?? [];
+    const byTime = [...list].sort((a, b) => a.timestamp.getTime() - b.timestamp.getTime() || a.attemptNumber - b.attemptNumber);
+    const seen = new Set<string>();
+    const ordered = [...list].sort((a, b) => a.attemptNumber - b.attemptNumber || a.timestamp.getTime() - b.timestamp.getTime());
+    for (const a of ordered) {
+      if (isParentAnswer(a)) { parentAnswers += 1; continue; }
+      const first = !seen.has(a.questionId);
+      seen.add(a.questionId);
+      if (isSkipped(a)) continue;
+      if (first) {
+        const d = get(a.timestamp);
+        d.firstTryTotal += 1;
+        if (a.isCorrect) d.firstTryRight += 1;
+      } else laterAnswers += 1;
+    }
+    if (lesson.status === "COMPLETED" && lesson.kind !== "MASTERY_CHECK") {
+      const accuracy = lessonAccuracy(
+        byTime.filter((a) => !isParentAnswer(a)),
+        (lesson.assessment?.questions ?? []).filter(isTappable).map((q) => q.questionId),
+      );
+      const right = accuracy >= 70;
+      const d = get(lesson.completedAt ?? lesson.lastInteractionAt ?? lesson.createdAt);
+      d.finishedLessons += 1;
+      finishedLessons += 1;
+      if (right) { d.finishedRight += 1; finishedRight += 1; }
+    }
+  }
+  return {
+    finishedLessons, finishedRight, laterAnswers, parentAnswers,
+    levelTotal: p?.attemptCount ?? 0,
+    levelRight: p?.successCount ?? 0,
+    levelDays: p?.practiceDaysCount ?? 0,
+    days: Array.from(days.values()).sort((a, b) => a.day.localeCompare(b.day)),
+  };
+}
+
 interface Entry {
+  raw: RawLessons;
   summary: SkillSummary;
   skill?: Skill;
   progress?: ChildSkillProgress;
@@ -199,12 +255,14 @@ async function entriesFor(childId: string) {
 
   const historyBy = new Map<string, LessonEvidence[]>();
   const unlinked = new Map<string, LessonInstance>();
+  const rawBy = new Map<string, LessonInstance[]>();
   for (const lesson of lessons) {
     const list = attemptsBy.get(lesson.id) ?? [];
     if (list.length === 0 && lesson.status !== "COMPLETED") continue;
     const skill = byKey.get(skillKey(lesson.targetSkillName));
     const id = skill?.id ?? `activity-${Buffer.from(skillKey(lesson.targetSkillName)).toString("base64url")}`;
     if (!skill) unlinked.set(id, lesson);
+    rawBy.set(id, [...(rawBy.get(id) ?? []), lesson]);
     historyBy.set(id, [...(historyBy.get(id) ?? []), lessonEvidence(lesson, list)]);
   }
 
@@ -217,6 +275,7 @@ async function entriesFor(childId: string) {
     const kid = KID_SKILL_NAMES[name];
     entries.push({
       skill, progress: p, history,
+      raw: { lessons: rawBy.get(id) ?? [], attempts: attemptsBy },
       summary: {
         id, name, subject,
         kidName: kid && kid.toLowerCase() !== name.toLowerCase() ? kid : null,
@@ -264,7 +323,7 @@ export async function getSkillEvidence(childId: string, skillId: string): Promis
     ...e.summary,
     childName: found.childName,
     description: e.skill?.description ?? null,
-    sentence: sentenceFor(found.childName, e.summary.verdict, e.progress, !!e.skill, totals),
+    breakdown: breakdownFor(e.raw, e.progress), sentence: sentenceFor(found.childName, e.summary.verdict, e.progress, !!e.skill, totals, breakdownFor(e.raw, e.progress)),
     rule: ruleFor(e.summary.verdict, e.progress),
     totals,
     history: e.history,

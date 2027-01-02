@@ -95,7 +95,9 @@ describe("parent mastery evidence", () => {
     expect(q2.rounds.map((r) => r.tries)).toEqual([1, 1]);
     expect(ev.history[0].finished).toBe(true);
     // Two first answers plus the finished lesson. The retry and the asked-again answer are not scored.
-    expect(ev.sentence).toBe("Elijah is still learning this skill. Elijah got 1 of 2 questions right on the first try, on 1 day.");
+    expect(ev.sentence).toBe("Elijah is still learning this skill. Elijah got 1 of 2 questions right on the first try. Finished lessons: 1. Practice days: 1.");
+    expect(ev.breakdown).toMatchObject({ finishedLessons: 1, finishedRight: 0, laterAnswers: 2, parentAnswers: 0, levelTotal: 3, levelRight: 1, levelDays: 1 });
+    expect(ev.breakdown!.days).toHaveLength(1);
     expect(ev.rule.checks[1].have).toBe("1 of 3 (33%)");
     expect(ev.rule.checks[0]).toMatchObject({ have: "3", met: false });
     expect(ev.rule.checks[0].help).toContain("Retries and questions asked again");

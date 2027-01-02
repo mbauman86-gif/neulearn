@@ -80,6 +80,8 @@ describe("NL-14 G1 parent preview", () => {
     await parent.post("/api/parent/impersonation/stop").send({});
     const evidence = await parent.get("/api/parent/children/" + childId + "/skill-evidence/" + skill.id);
     expect(evidence.status).toBe(200);
+    // G5: parent answers are listed separately and add no practice day.
+    expect(evidence.body.breakdown).toMatchObject({ finishedLessons: 0, parentAnswers: 3, levelTotal: 0, levelRight: 0, levelDays: 0, days: [] });
     expect(JSON.stringify(evidence.body)).toContain('"byParent":true');
 
     const [kid] = await db.select().from(children).where(eq(children.id, childId));
