@@ -1,4 +1,4 @@
-import { gradeForSkillPicking } from "@shared/grade";
+import { gradeForSkillPicking, startsAtOwnMiddleGrade } from "@shared/grade";
 import { db } from "./db";
 import { storage } from "./storage";
 import { 
@@ -157,7 +157,8 @@ export class ProgressionEngine {
       // Skip skills already at FLUENT or TRANSFER (fully mastered)
       if (skill.masteryLevel === "FLUENT" || skill.masteryLevel === "TRANSFER") continue;
       
-      if (this.areAllPrerequisitesMet(skill, masteryLevels)) {
+      // Grades 6 to 8: own-grade skills are ready even if earlier prerequisites were never recorded.
+      if (this.areAllPrerequisitesMet(skill, masteryLevels) || startsAtOwnMiddleGrade(grade, skill.gradeLevel)) {
         readySkills.push(skill);
       }
     }

@@ -12,17 +12,20 @@ import { gradeForSkillPicking, isOlderKidGrade, skillGradeIndex } from "../../sh
 // picker only knows grades K to 5 (gradeOrder.indexOf("7") === -1). These exercise the
 // fix through the real routes and a real database, plus the pure grade-clamp and
 // picture-first helpers.
-describe("grades above 5 count as grade 5 for picking skills (shared/grade)", () => {
-  it("clamps any grade outside K to 5 to 5, the hardest content the curriculum has", () => {
-    expect(gradeForSkillPicking("7")).toBe("5");
-    expect(gradeForSkillPicking("12")).toBe("5");
+describe("grades above 8 count as grade 8 for picking skills (shared/grade, updated NL-11)", () => {
+  it("uses grades 6 to 8 as is, and clamps grades above 8 to 8, the hardest content the curriculum has", () => {
+    expect(gradeForSkillPicking("7")).toBe("7");
+    expect(gradeForSkillPicking("6")).toBe("6");
+    expect(gradeForSkillPicking("8")).toBe("8");
+    expect(gradeForSkillPicking("12")).toBe("8");
     expect(gradeForSkillPicking("5")).toBe("5");
     expect(gradeForSkillPicking("3")).toBe("3");
     expect(gradeForSkillPicking("K")).toBe("K");
   });
 
-  it("indexes a grade 7 child the same as a grade 5 child", () => {
-    expect(skillGradeIndex("7")).toBe(skillGradeIndex("5"));
+  it("indexes a grade 7 child above a grade 5 child, and grade 12 the same as grade 8", () => {
+    expect(skillGradeIndex("7")).toBeGreaterThan(skillGradeIndex("5"));
+    expect(skillGradeIndex("12")).toBe(skillGradeIndex("8"));
     expect(skillGradeIndex("3")).toBeLessThan(skillGradeIndex("5"));
   });
 
@@ -142,7 +145,7 @@ describe("grade text is read loosely, and Pre-K or unknown never becomes an olde
     expect(gradeForSkillPicking("Kindergarten")).toBe("K");
     expect(gradeForSkillPicking("3RD")).toBe("3");
     expect(gradeForSkillPicking("Grade 3")).toBe("3");
-    expect(gradeForSkillPicking("7th")).toBe("5");
+    expect(gradeForSkillPicking("7th")).toBe("7");
   });
   it("sends Pre-K and unknown grades to K, without the older-kid touch", () => {
     for (const grade of ["PRE-K", "Pre-K", "", "something"]) {
@@ -168,7 +171,7 @@ describe("a child above grade 5 gets work at the hardest level each subject has 
     const pinHash = await bcrypt.hash("1234", 4);
     const all = await db.select().from(skills);
     const levelOf = new Map(all.map((s) => [s.id, s.gradeLevel]));
-    const order = ["K", "1", "2", "3", "4", "5"];
+    const order = ["K", "1", "2", "3", "4", "5", "6", "7", "8"];
     const topOf = (subject: string) => Math.max(...all.filter((s) => s.subject === subject).map((s) => order.indexOf(s.gradeLevel)));
     async function queueFor(grade: string) {
       const tag = Math.random().toString(36).slice(2);
@@ -183,8 +186,9 @@ describe("a child above grade 5 gets work at the hardest level each subject has 
     }
     const older = await queueFor("7");
     expect(older.length).toBeGreaterThan(0);
+    // NL-11: grade 7 now has its own skills, so the daily set draws grade 7 skills.
     for (const item of older.filter((i) => i.type !== "DEVOTIONAL")) {
-      expect(order.indexOf(levelOf.get(item.skillId)!), `${item.subject} skill grade`).toBe(topOf(item.subject));
+      expect(levelOf.get(item.skillId), `${item.subject} skill grade`).toBe("7");
     }
     const younger = await queueFor("2");
     for (const item of younger.filter((i) => i.type !== "DEVOTIONAL")) {
@@ -261,10 +265,11 @@ describe("picture-first answers helper (review 2, G)", () => {
 describe("a trailing 'grade' is read too (review 2, F)", () => {
   it("reads '3rd grade', '7th grade' and 'K grade'", () => {
     expect(readChildGrade("3rd grade")).toBe("3");
-    expect(readChildGrade("7th grade")).toBe("ABOVE");
+    expect(readChildGrade("7th grade")).toBe("7");
+    expect(readChildGrade("9th grade")).toBe("ABOVE");
     expect(readChildGrade("5 grade")).toBe("5");
     expect(readChildGrade("K grade")).toBe("K");
-    expect(gradeForSkillPicking("7th grade")).toBe("5");
+    expect(gradeForSkillPicking("7th grade")).toBe("7");
   });
 });
 
@@ -298,13 +303,15 @@ describe("stretch day for an older kid (review 2, C)", () => {
     for (const item of stretch) {
       const skill = all.find((s) => s.id === item.skillId)!;
       const top = Math.max(...all.filter((s) => s.subject === skill.subject).map((s) => skillGradeIndex(s.gradeLevel)));
-      expect(skillGradeIndex(skill.gradeLevel), `${skill.subject} ${skill.name} grade ${skill.gradeLevel}`).toBe(top);
+      // NL-11: a grade 7 child's stretch is at grade 7, not at grade 8.
+      expect(skill.gradeLevel, `${skill.subject} ${skill.name} grade ${skill.gradeLevel}`).toBe("7");
+      expect(top).toBeGreaterThanOrEqual(skillGradeIndex("7"));
     }
   });
 });
 
 describe("parent goals for grade 6 to 8 (review 2, D)", () => {
-  it("a grade 7 child gets grade 5 lookups, and an empty goals list so the card can hide", async () => {
+  it("a grade 7 child gets grade 7 lookups and grade 7 goals (updated NL-11)", async () => {
     const app = await getTestApp();
     const { seedCurriculumProgressions } = await import("../../server/seedCurriculum");
     await seedCurriculumProgressions();
@@ -313,10 +320,12 @@ describe("parent goals for grade 6 to 8 (review 2, D)", () => {
     expect((await parent.post("/api/auth/login").send({ email: kid.parentEmail, password: "password123" })).status).toBe(200);
     const res = await parent.get(`/api/curriculum/progression/${kid.id}`);
     expect(res.status).toBe(200);
-    expect(res.body.grade).toBe("5");
-    // The curriculum has no year-end goals past grade 3, so the list is empty and the
-    // parent card hides itself instead of showing "Grade 7 Year-End Goals 0%".
-    expect(res.body.yearGoalProgress).toEqual([]);
+    const { seedMiddleSchoolCurriculum } = await import("../../server/seedMiddleSchool");
+    await seedMiddleSchoolCurriculum();
+    const res7 = await parent.get(`/api/curriculum/progression/${kid.id}`);
+    expect(res7.body.grade).toBe("7");
+    // NL-11: grades 4 to 8 now have year-end goals, so the card shows grade 7 goals.
+    expect(res7.body.yearGoalProgress.length).toBeGreaterThan(0);
   });
 
   it("goal progress counts the engine's mastered levels (FLUENT, TRANSFER), not MASTERED", async () => {

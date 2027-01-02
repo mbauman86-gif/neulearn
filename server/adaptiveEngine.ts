@@ -16,6 +16,7 @@ import {
 } from "@shared/schema";
 import { z } from "zod";
 import { fallbackCheckForDifficulty, pickBankTierForDifficulty, applyDifficultyNudge } from "./difficultyQuestions";
+import { middleSchoolQuestions, middleSchoolSkillByName } from "@shared/middleSchoolCurriculum";
 import { buildLessonGoal, collapseDoubledLearn, kidFacingLessonGoal } from "@shared/lessonGoal";
 
 // Using Replit's AI Integrations service for OpenAI-compatible API access
@@ -291,7 +292,7 @@ export class AdaptiveEngine {
     const olderHardParent =
       isOlderKidGrade(child.grade) && difficulty === "hard" && (subject === "MATH" || subject === "READING");
     const assessment = {
-      questions: olderHardParent
+      questions: middleSchoolQuestions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, subject)) ?? (olderHardParent
         ? fallbackCheckForDifficulty(
             subject,
             targetSkillName,
@@ -299,7 +300,7 @@ export class AdaptiveEngine {
             await storage.countFinishedLessons(childId, subject),
             true,
           ).questions
-        : lessonContent.check.questions,
+        : lessonContent.check.questions),
     };
     
     const instance = await storage.createLessonInstance({
@@ -445,7 +446,7 @@ export class AdaptiveEngine {
       isOlderKidGrade(child.grade) && difficulty === "hard" && (chosenSubject === "MATH" || chosenSubject === "READING");
     const bankTier = olderHard ? null : pickBankTierForDifficulty(template?.assessmentBank, difficulty);
     const assessment = {
-      questions: olderHard
+      questions: middleSchoolQuestions(targetSkillName, difficulty, await storage.countFinishedLessons(childId, chosenSubject)) ?? (olderHard
         ? fallbackCheckForDifficulty(
             chosenSubject,
             targetSkillName,
@@ -462,7 +463,7 @@ export class AdaptiveEngine {
               correctAnswer: q.correctAnswer,
               hint: q.hint,
             }))
-          : lessonContent.check.questions,
+          : lessonContent.check.questions),
     };
 
     const instance = await storage.createLessonInstance({
@@ -1051,6 +1052,9 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
             params.questionSet,
             isOlderKidGrade(params.grade),
           );
+    // Grades 6 to 8 skills carry their own built-in questions at every difficulty.
+    const middleQuestions = middleSchoolQuestions(params.targetSkillName, params.difficulty, params.questionSet);
+    const middleSkill = middleSchoolSkillByName(params.targetSkillName);
 
     // Faith body policy by mode:
     // - VALUES_ONLY: lesson body stays free of explicit scripture/prayer (handled in
@@ -1062,9 +1066,30 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
     return {
       title: `${params.subject} Fun: ${params.targetSkillName}`,
       goal: buildLessonGoal(params.objective),
-      teach: fallbackTeach,
+      teach: middleSkill
+        ? {
+            text: middleSkill.teach.text,
+            vocabulary: middleSkill.teach.vocabulary,
+            workedExample: {
+              problem: middleSkill.teach.example.problem,
+              steps: middleSkill.teach.example.steps.map((instruction, i) => ({ stepNumber: i + 1, instruction })),
+              answer: middleSkill.teach.example.answer,
+            },
+          }
+        : fallbackTeach,
       do: this.getFallbackDoSteps(params.subject, params.childName, params.difficulty),
-      check: fallbackCheck,
+      check: middleQuestions
+        ? {
+            questions: middleQuestions.map((q) => ({
+              questionId: q.questionId,
+              prompt: q.prompt,
+              type: q.type,
+              options: q.options,
+              correctAnswer: q.correctAnswer,
+              hint: q.hint,
+            })),
+          }
+        : fallbackCheck,
       practicePhase: fallbackPractice,
       parentNote: `Take your time and follow ${params.childName}'s lead. If they seem frustrated, take a break and try again later. Celebrate all efforts!`,
       // faithIntegration is ALWAYS populated; the UI decides whether to auto-display or

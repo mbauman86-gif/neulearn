@@ -1,0 +1,251 @@
+import { describe, it, expect, beforeAll } from "vitest";
+import request from "supertest";
+import bcrypt from "bcrypt";
+import { eq } from "drizzle-orm";
+import { getTestApp } from "../setup/testApp";
+import { db } from "../../server/db";
+import { users, children, childSettings, skills, yearEndGoals, childSkillProgress } from "../../shared/schema";
+import { seedSkills } from "../../server/seedSkills";
+import {
+  MIDDLE_SCHOOL_SKILLS,
+  MIDDLE_YEAR_END_GOALS,
+  middleSchoolQuestions,
+  solveMathCheck,
+  formatNumber,
+  isFaithOnlySkill,
+} from "../../shared/middleSchoolCurriculum";
+import { kidSkillName, KID_SKILL_NAMES } from "../../shared/kidSkillNames";
+import { generateDailyQueue } from "../../server/dailyQueueEngine";
+
+const DASHES = /[\u2013\u2014]/;
+const LEVELS = ["easy", "medium", "hard"] as const;
+
+describe("grades 6 to 8 seed integrity", () => {
+  it("has skills for every grade and subject, with unique names", () => {
+    const names = MIDDLE_SCHOOL_SKILLS.map((s) => s.name);
+    expect(new Set(names).size).toBe(names.length);
+    for (const g of ["6", "7", "8"]) {
+      for (const subject of ["MATH", "READING", "SCIENCE", "CHARACTER"]) {
+        const list = MIDDLE_SCHOOL_SKILLS.filter((s) => s.gradeLevel === g && s.subject === subject);
+        const min = subject === "SCIENCE" ? 3 : subject === "CHARACTER" ? 3 : 5;
+        expect(list.length, subject + " grade " + g).toBeGreaterThanOrEqual(min);
+      }
+      expect(MIDDLE_SCHOOL_SKILLS.some((s) => s.gradeLevel === g && s.faithOnly)).toBe(true);
+    }
+  });
+
+  it("every skill has a kid-facing name for ages 11 to 13, and no em or en dashes in kid-facing copy", () => {
+    for (const s of MIDDLE_SCHOOL_SKILLS) {
+      expect(KID_SKILL_NAMES[s.name], s.name).toBe(s.kidName);
+      expect(kidSkillName(s.name)).toBe(s.kidName);
+      const kidCopy = [s.kidName, s.teach.text, s.teach.example.problem, s.teach.example.answer, ...s.teach.example.steps];
+      for (const level of LEVELS) {
+        expect(s.questions[level].length, s.name + " " + level).toBeGreaterThanOrEqual(2);
+        for (const q of s.questions[level]) kidCopy.push(q.prompt, q.correctAnswer, ...(q.options ?? []), q.hint ?? "");
+      }
+      for (const text of kidCopy) expect(DASHES.test(text), s.name + ": " + text).toBe(false);
+    }
+    for (const g of MIDDLE_YEAR_END_GOALS) {
+      expect(DASHES.test(g.title + g.description)).toBe(false);
+    }
+  });
+
+  it("every question has its correct answer among unique options", () => {
+    for (const s of MIDDLE_SCHOOL_SKILLS) {
+      for (const level of LEVELS) {
+        for (const q of s.questions[level]) {
+          expect(q.options, q.questionId).toContain(q.correctAnswer);
+          expect(new Set(q.options).size, q.questionId).toBe(q.options.length);
+          expect(q.options.length, q.questionId).toBe(3);
+        }
+      }
+    }
+  });
+
+  it("every built-in math question's answer is verified by recomputing it", () => {
+    let checked = 0;
+    for (const s of MIDDLE_SCHOOL_SKILLS.filter((x) => x.subject === "MATH")) {
+      for (const level of LEVELS) {
+        for (const q of s.questions[level]) {
+          expect(q.check, q.questionId + " has no check formula").toBeTruthy();
+          const expected = formatNumber(solveMathCheck(q.check!));
+          const shown = q.correctAnswer.replace(/^\$/, "").replace(/%$/, "");
+          expect(shown, q.questionId + ": " + q.prompt).toBe(expected);
+          checked++;
+        }
+      }
+    }
+    expect(checked).toBeGreaterThanOrEqual(90);
+  });
+
+  it("faith skills are marked faith-only and quote KJV wording", () => {
+    const faith = MIDDLE_SCHOOL_SKILLS.filter((s) => s.faithOnly);
+    expect(faith.length).toBe(3);
+    for (const s of faith) expect(isFaithOnlySkill(s)).toBe(true);
+    const text = JSON.stringify(faith);
+    expect(text).toContain("Trust in the LORD with all thine heart");
+    expect(text).toContain("That ye love one another");
+  });
+
+  it("rotates questions by set", () => {
+    const a = middleSchoolQuestions("Ratios and Unit Rates", "easy", 0)!;
+    const b = middleSchoolQuestions("Ratios and Unit Rates", "easy", 1)!;
+    expect(a[0].questionId).not.toBe(b[0].questionId);
+    expect(middleSchoolQuestions("Count to 10", "easy")).toBeNull();
+  });
+});
+
+describe("grades 6 to 8 in the database", () => {
+  let app: any;
+  let pinHash: string;
+  const tag = () => Math.random().toString(36).slice(2);
+
+  async function family(grade: string, faithMode?: string) {
+    const t = tag();
+    const email = "nl11-" + t + "@example.com";
+    await request.agent(app).post("/api/auth/signup").send({ email, password: "password123" });
+    const [user] = await db.select().from(users).where(eq(users.email, email));
+    const [child] = await db
+      .insert(children)
+      .values({ parentId: user.id, name: "Kid", grade, username: "nl11-" + t, pinHash })
+      .returning();
+    await db.insert(childSettings).values({ childId: child.id, ...(faithMode ? { faithMode } : {}) });
+    const agent = request.agent(app);
+    await agent.post("/api/auth/child/login").send({ username: "nl11-" + t, pin: "1234" });
+    return { id: child.id, agent, email };
+  }
+
+  beforeAll(async () => {
+    app = await getTestApp();
+    await seedSkills();
+    const { seedCurriculumProgressions } = await import("../../server/seedCurriculum");
+    await seedCurriculumProgressions();
+    const { seedMiddleSchoolCurriculum } = await import("../../server/seedMiddleSchool");
+    await seedMiddleSchoolCurriculum();
+    await seedMiddleSchoolCurriculum();
+    const again = await seedMiddleSchoolCurriculum();
+    expect(again).toEqual({ skills: 0, goals: 0, edges: 0 });
+    pinHash = await bcrypt.hash("1234", 4);
+  });
+
+  it("stores unique ids and valid prerequisites that link back to earlier grades", async () => {
+    const all = await db.select().from(skills);
+    expect(new Set(all.map((s) => s.id)).size).toBe(all.length);
+    const ids = new Set(all.map((s) => s.id));
+    const byKey = new Map(all.map((s) => [s.subject + "|" + s.gradeLevel + "|" + s.name, s]));
+    for (const def of MIDDLE_SCHOOL_SKILLS) {
+      const row = byKey.get(def.subject + "|" + def.gradeLevel + "|" + def.name);
+      expect(row, def.name).toBeTruthy();
+      const prereqs = row!.prerequisiteSkillIds ?? [];
+      expect(prereqs.length, def.name + " prerequisites").toBe(def.prerequisites.length);
+      for (const p of prereqs) expect(ids.has(p), def.name + " prereq " + p).toBe(true);
+    }
+    const ratios = byKey.get("MATH|6|Ratios and Unit Rates")!;
+    const prereqGrades = (ratios.prerequisiteSkillIds ?? []).map((id) => all.find((s) => s.id === id)!.gradeLevel);
+    expect(prereqGrades).toContain("5");
+  });
+
+  it("a grade 7 child's daily set draws grade 7 skills", async () => {
+    const kid = await family("7");
+    const items = (await generateDailyQueue(kid.id, new Date().toISOString().slice(0, 10))) as any[];
+    const skillItems = items.filter((i) => i.skillId);
+    expect(skillItems.length).toBeGreaterThan(0);
+    const all = await db.select().from(skills);
+    for (const item of skillItems) {
+      expect(all.find((s) => s.id === item.skillId)!.gradeLevel, item.skillName).toBe("7");
+    }
+  });
+
+  it("Find something new for a grade 7 child opens grade 7 skills", async () => {
+    const kid = await family("7");
+    const queue = (await kid.agent.get("/api/daily-queue/" + kid.id)).body;
+    const all = await db.select().from(skills);
+    let opened = 0;
+    for (const subject of ["MATH", "READING", "CHARACTER"]) {
+      for (let n = 0; n < 3; n++) {
+        const next = await kid.agent.post("/api/daily-queue/" + queue.id + "/areas/" + subject + "/next").send({});
+        expect(next.status).toBe(200);
+        const skill = all.find((s) => s.id === next.body.item?.skillId);
+        expect(skill, subject + " opened a skill").toBeTruthy();
+        expect(skill!.gradeLevel, subject + " " + skill!.name).toBe("7");
+        opened++;
+        await kid.agent.post("/api/adaptive/lessons/" + next.body.lessonInstanceId + "/complete").send({});
+      }
+    }
+    expect(opened).toBe(9);
+  });
+
+  it("a grade 7 lesson on a grade 7 skill uses that skill's built-in questions and teach text", async () => {
+    const kid = await family("7");
+    const queue = (await kid.agent.get("/api/daily-queue/" + kid.id)).body;
+    const all = await db.select().from(skills);
+    const next = await kid.agent.post("/api/daily-queue/" + queue.id + "/areas/MATH/next").send({});
+    expect(next.status).toBe(200);
+    const body = (await kid.agent.get("/api/adaptive/lessons/" + next.body.lessonInstanceId)).body;
+    const skill = all.find((s) => s.id === next.body.item?.skillId)!;
+    const def = MIDDLE_SCHOOL_SKILLS.find((s) => s.name === skill.name)!;
+    expect(def, skill.name).toBeTruthy();
+    const ids = (body.assessment?.questions ?? []).map((q: any) => String(q.questionId));
+    expect(ids.length).toBeGreaterThan(0);
+    for (const id of ids) expect(id.startsWith(def.key + "-"), id + " for " + skill.name).toBe(true);
+    expect(ids.some((id: string) => id.startsWith("hands-"))).toBe(false);
+    expect(JSON.stringify(body.teachPhase ?? body)).toContain(def.teach.example.answer.replace(/\.$/, ""));
+  });
+
+  it("the goals card shows grade 7 goals with honest progress from FLUENT and TRANSFER", async () => {
+    const kid = await family("7");
+    const parent = request.agent(app);
+    await parent.post("/api/auth/login").send({ email: kid.email, password: "password123" });
+    let res = await parent.get("/api/curriculum/progression/" + kid.id);
+    expect(res.body.grade).toBe("7");
+    const subjects = res.body.yearGoalProgress.map((g: any) => g.subject);
+    expect(subjects).toContain("MATH");
+    expect(subjects).toContain("READING");
+    for (const g of res.body.yearGoalProgress) {
+      expect(g.progressPercent).toBe(0);
+      expect(g.skillsRemaining).toBeGreaterThan(0);
+    }
+    const goals = await db.select().from(yearEndGoals).where(eq(yearEndGoals.grade, "7"));
+    const math = goals.find((g) => g.subject === "MATH")!;
+    const required = math.requiredSkillIds;
+    await db.insert(childSkillProgress).values({ childId: kid.id, skillId: required[0], masteryLevel: "FLUENT" });
+    if (required[1]) await db.insert(childSkillProgress).values({ childId: kid.id, skillId: required[1], masteryLevel: "DEVELOPING" });
+    res = await parent.get("/api/curriculum/progression/" + kid.id);
+    const row = res.body.yearGoalProgress.find((g: any) => g.goalTitle === math.title);
+    expect(row.progressPercent).toBe(Math.round(100 / required.length));
+    expect(row.skillsRemaining).toBe(required.length - 1);
+  });
+
+  it("grades 4 and 5 also have year-end goals now", async () => {
+    for (const grade of ["4", "5", "6", "8"]) {
+      const kid = await family(grade);
+      const parent = request.agent(app);
+      await parent.post("/api/auth/login").send({ email: kid.email, password: "password123" });
+      const res = await parent.get("/api/curriculum/progression/" + kid.id);
+      expect(res.body.grade).toBe(grade);
+      expect(res.body.yearGoalProgress.length, "grade " + grade).toBeGreaterThan(0);
+      for (const g of res.body.yearGoalProgress) expect(g.skillsRemaining, "grade " + grade + " " + g.goalTitle).toBeGreaterThan(0);
+    }
+  });
+
+  it("Values Only children are not offered faith skills; faith mode children can be", async () => {
+    const values = await family("7", "VALUES_ONLY");
+    const faith = await family("7", "FAITH_FORWARD");
+    const all = await db.select().from(skills);
+    const faithIds = new Set(all.filter((s) => isFaithOnlySkill(s)).map((s) => s.id));
+    expect(faithIds.size).toBe(3);
+    const seen: Record<string, Set<string>> = { values: new Set<string>(), faith: new Set<string>() };
+    for (const [label, kid] of [["values", values], ["faith", faith]] as const) {
+      const queue = (await kid.agent.get("/api/daily-queue/" + kid.id)).body;
+      for (const i of queue.items) if (i.skillId) seen[label].add(i.skillId);
+      for (let n = 0; n < 8; n++) {
+        const next = await kid.agent.post("/api/daily-queue/" + queue.id + "/areas/CHARACTER/next").send({});
+        if (next.status !== 200) break;
+        if (next.body.item?.skillId) seen[label].add(next.body.item.skillId);
+        await kid.agent.post("/api/adaptive/lessons/" + next.body.lessonInstanceId + "/complete").send({});
+      }
+    }
+    for (const id of seen.values) expect(faithIds.has(id)).toBe(false);
+    expect([...seen.faith].some((id) => faithIds.has(id))).toBe(true);
+  });
+});

@@ -3,7 +3,8 @@ import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
 import { publicDomainStoredScripture } from "./devotionalService";
-import { isAboveTopSkillGrade, isOlderKidGrade, skillGradeIndex, skillLevelIndex } from "@shared/grade";
+import { isAboveTopSkillGrade, isOlderKidGrade, skillGradeIndex, skillLevelIndex, startsAtOwnMiddleGrade } from "@shared/grade";
+import { isFaithOnlySkill } from "@shared/middleSchoolCurriculum";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
 
@@ -178,13 +179,23 @@ export async function generateDailyQueue(
   return applySubjectOrderBias(items, adaptState?.subjectOrderBias ?? []);
 }
 
+/**
+ * Faith skills (grades 6 to 8, strand "faith") are only offered when the parent's
+ * faith mode is not VALUES_ONLY. Values Only children get the values character skills.
+ */
+async function skillsForChild(childId: string): Promise<Skill[]> {
+  const [all, settings] = await Promise.all([storage.getAllSkills(), storage.getChildSettings(childId)]);
+  if (settings?.faithMode === "VALUES_ONLY") return all.filter((s) => !isFaithOnlySkill(s));
+  return all;
+}
+
 async function selectCoreSkills(
   childId: string,
   grade: string,
   subjects: string[],
   count: number
 ): Promise<Skill[]> {
-  const allSkills = await storage.getAllSkills();
+  const allSkills = await skillsForChild(childId);
   const progress = await storage.getChildSkillProgress(childId);
   const progressMap = new Map(progress.map(p => [p.skillId, p]));
 
@@ -218,7 +229,10 @@ async function selectCoreSkills(
 
     // Check prerequisites
     const prereqs = skill.prerequisiteSkillIds || [];
-    const prereqsMet = prereqs.every(prereqId => {
+    // Grades 6 to 8: skills at the child's own grade are open even when earlier
+    // prerequisites were never recorded (NL-11).
+    const ownMiddleGrade = startsAtOwnMiddleGrade(grade, skill.gradeLevel);
+    const prereqsMet = ownMiddleGrade || prereqs.every(prereqId => {
       const prereqProgress = progressMap.get(prereqId);
       return prereqProgress && 
         (prereqProgress.masteryLevel === "PROFICIENT" || 
@@ -242,7 +256,7 @@ async function selectCoreSkills(
   // Round 8: a child above grade 5 starts at the hardest content each subject has, not at
   // the first skill in strand order (which could be grade K). Stable, so strand order
   // still decides between skills of the same grade. Grades K to 5 keep their order.
-  if (isAboveTopSkillGrade(grade)) {
+  if (isAboveTopSkillGrade(grade) || isOlderKidGrade(grade)) {
     notStarted.sort((a, b) => skillLevelIndex(b.gradeLevel) - skillLevelIndex(a.gradeLevel));
   }
 
@@ -307,7 +321,7 @@ async function selectReviewSkills(
   count: number,
   preferredModality?: string | null,
 ): Promise<Skill[]> {
-  const allSkills = await storage.getAllSkills();
+  const allSkills = await skillsForChild(childId);
   const progress = await storage.getChildSkillProgress(childId);
   const today = new Date();
 
@@ -360,7 +374,7 @@ async function selectStretchSkill(
   subjects: string[],
   exclude: Set<string>,
 ): Promise<Skill | undefined> {
-  const allSkills = await storage.getAllSkills();
+  const allSkills = await skillsForChild(childId);
   const progress = await storage.getChildSkillProgress(childId);
   const childGradeIndex = skillGradeIndex(grade);
   const atOrBelowGrade = (s: Skill) => skillLevelIndex(s.gradeLevel) <= childGradeIndex;
@@ -402,7 +416,7 @@ async function selectApplySkills(
   subjects: string[],
   count: number
 ): Promise<Skill[]> {
-  const allSkills = await storage.getAllSkills();
+  const allSkills = await skillsForChild(childId);
   const progress = await storage.getChildSkillProgress(childId);
 
   const applyCandidates: Skill[] = [];

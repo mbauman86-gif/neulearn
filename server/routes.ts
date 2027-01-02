@@ -135,9 +135,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
   }));
   
   // Seed K-5 curriculum skills and lesson templates on startup
-  seedSkills().catch(err => console.error("Failed to seed skills:", err));
   seedLessonTemplates().catch(err => console.error("Failed to seed lesson templates:", err));
-  seedCurriculumProgressions().catch(err => console.error("Failed to seed curriculum progressions:", err));
+  // Grades 6 to 8 are added after both older seeds, so their prerequisites can link to
+  // the K to 5 skills. The grades 6 to 8 seed only inserts what is missing.
+  Promise.all([
+    seedSkills().catch(err => console.error("Failed to seed skills:", err)),
+    seedCurriculumProgressions().catch(err => console.error("Failed to seed curriculum progressions:", err)),
+  ])
+    .then(async () => {
+      const { seedMiddleSchoolCurriculum } = await import("./seedMiddleSchool");
+      const r = await seedMiddleSchoolCurriculum();
+      console.log(`Grades 6 to 8 curriculum: skills inserted=${r.skills}, goals inserted=${r.goals}, edges inserted=${r.edges}`);
+    })
+    .catch(err => console.error("Failed to seed grades 6 to 8 curriculum:", err));
   
   // Seed progression system data
   storage.seedLevelThresholds().catch(err => console.error("Failed to seed level thresholds:", err));

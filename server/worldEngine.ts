@@ -1,5 +1,6 @@
 import { isFaithMode } from "@shared/quietHill";
-import { gradeForSkillPicking, isOlderKidGrade, SKILL_GRADES, skillLevelIndex } from "@shared/grade";
+import { isFaithOnlySkill } from "@shared/middleSchoolCurriculum";
+import { gradeForSkillPicking, isOlderKidGrade, SKILL_GRADES, skillLevelIndex, startsAtOwnMiddleGrade } from "@shared/grade";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
 import { startQueueItem, type AdaptableItem } from "./dailyQueueEngine";
@@ -179,7 +180,9 @@ export type NextInPlace = {
 
 export class WorldEngine {
   private async placesFor(childId: string): Promise<{ subjects: PlaceSubject[]; skills: Skill[] }> {
-    const [settings, skills] = await Promise.all([storage.getChildSettings(childId), storage.getAllSkills()]);
+    const [settings, allSkills] = await Promise.all([storage.getChildSettings(childId), storage.getAllSkills()]);
+    // Faith skills (grades 6 to 8) are hidden for VALUES_ONLY children.
+    const skills = settings?.faithMode === "VALUES_ONLY" ? allSkills.filter((k) => !isFaithOnlySkill(k)) : allSkills;
     const enabled = settings?.subjectsEnabled ?? ["READING", "MATH", "CHARACTER"];
     const subjects = PLACE_SUBJECTS.filter((s) => enabled.includes(s) && skills.some((k) => k.subject === s));
     return { subjects, skills };
@@ -342,9 +345,12 @@ export class WorldEngine {
     for (const { grade, reason } of steps) {
       if (!grade) continue;
       const ready = (await progressionEngine.getReadyToLearnSkills(childId, subject, grade)).filter((node) => {
+        // Only skills this child may be offered (faith skills are left out for VALUES_ONLY).
+        if (!byId.has(node.id)) return false;
         // Some skills list what comes first on the skill itself, not as a link.
         const needs = byId.get(node.id)?.prerequisiteSkillIds ?? [];
-        return !today.has(node.id) && needs.every((id) => progressionEngine.isPrerequisiteMet(id, levels));
+        const ownMiddle = startsAtOwnMiddleGrade(child.grade, byId.get(node.id)?.gradeLevel ?? "");
+        return !today.has(node.id) && (ownMiddle || needs.every((id) => progressionEngine.isPrerequisiteMet(id, levels)));
       });
       // Skills still being learned come before ones the child already does well.
       const next = ready.find((n) => n.masteryLevel !== "PROFICIENT") ?? ready[0];

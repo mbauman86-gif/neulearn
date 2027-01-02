@@ -4,6 +4,7 @@ import { storage } from "./storage";
 import { lessonInstances, type LessonInstance } from "@shared/schema";
 import { handsOnQuestionsFor, isHandsOn } from "@shared/handsOn";
 import { questionOptions } from "@shared/answerMatch";
+import { isMiddleSchoolSkillName } from "@shared/middleSchoolCurriculum";
 
 // Round 6: hands-on questions are added to a lesson the first time it is opened, and saved
 // on the lesson, so the answer route and the parent evidence see the same questions.
@@ -34,6 +35,9 @@ export async function withHandsOn(lesson: LessonInstance): Promise<LessonInstanc
   const questions = (lesson.assessment?.questions ?? []) as Array<Q & { activity?: unknown }>;
   if (questions.length === 0 || questions.some(isHandsOn)) return lesson;
   if (lesson.kind === "MASTERY_CHECK") return lesson;
+  // Grades 6 to 8 skills (NL-11): no basket, sorting or matching add-ons, which are
+  // built for early learners and would put "put 3 fish in the basket" in a 12 year old's lesson.
+  if (isMiddleSchoolSkillName(lesson.targetSkillName)) return lesson;
   // Only lessons nobody has answered yet, so a lesson in progress keeps its questions.
   if (lesson.status === "COMPLETED" || lesson.status === "SKIPPED") return lesson;
   const attempts = await storage.getAttemptsForLesson(lesson.id);
