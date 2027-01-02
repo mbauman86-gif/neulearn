@@ -11,21 +11,23 @@ async function toolbarTop(page: Page): Promise<number> {
   return box.y;
 }
 
-/** Scroll the island scene to the bottom and let it settle. */
-async function scrollSceneToBottom(page: Page) {
-  await page.getByTestId("v2-island-scene").evaluate((el) => el.scrollTo({ top: el.scrollHeight, behavior: "auto" }));
-  await page.waitForTimeout(300);
-}
-
-/** Every sign, after scrolling to the bottom, sits fully above the toolbar. */
+/** At every scroll position the island is clipped between its header and toolbar. */
 async function signsClearToolbar(page: Page, label: string) {
-  await scrollSceneToBottom(page);
-  const top = await toolbarTop(page);
-  // The real tappable signs (waiting cards and "start something new" signs), not the large
-  // place touch areas.
+  const scene = page.getByTestId("v2-island-scene");
+  for (const fraction of [0, 0.25, 0.5, 0.75, 1]) {
+    await scene.evaluate((el, f) => el.scrollTo({ top: (el.scrollHeight - el.clientHeight) * f, behavior: "auto" }), fraction);
+    await page.waitForTimeout(150);
+    const view = (await scene.boundingBox())!;
+    const top = await toolbarTop(page);
+    const header = (await page.getByTestId("v2-today-cub").locator("header").boundingBox())!;
+    expect(view.y + view.height, label + " island bottom vs toolbar").toBeLessThanOrEqual(top + 0.5);
+    expect(view.y, label + " island top vs header").toBeGreaterThanOrEqual(header.y + header.height - 0.5);
+    expect(["auto", "hidden", "scroll"]).toContain(await scene.evaluate((el) => getComputedStyle(el).overflowY));
+  }
   const signs = page.locator('[data-testid^="v2-area-more-"], [data-testid^="v2-queue-card-"]');
   const count = await signs.count();
   expect(count, label + " has signs").toBeGreaterThan(0);
+  const top = await toolbarTop(page);
   for (let i = 0; i < count; i++) {
     const box = await signs.nth(i).boundingBox();
     if (!box) continue;
@@ -66,7 +68,7 @@ test("when a parent views as the child, the island clears the preview bar and th
     // The parent bar is visible and the island starts below it (never hidden behind it).
     const bar = (await page.getByTestId("parent-preview-bar").boundingBox())!;
     const island = (await page.getByTestId("v2-today-cub").boundingBox())!;
-    expect(island.y, "island top vs parent bar bottom").toBeGreaterThanOrEqual(bar.y + bar.height - 0.5);
+    expect(Math.abs(island.y - (bar.y + bar.height)), "island starts directly below parent bar").toBeLessThanOrEqual(1);
 
     await signsClearToolbar(page, "parent view");
   } finally {

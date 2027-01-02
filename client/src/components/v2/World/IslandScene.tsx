@@ -281,11 +281,11 @@ export function IslandScene(props: IslandSceneProps) {
   // parent bar, so the usable height shrinks exactly as the reserves grow.
   const insetTop = props.insetTop ?? 0;
   const insetBottom = props.insetBottom ?? 0;
-  const availH = Math.max(1, size.height - insetTop - insetBottom);
+  const availH = Math.max(1, size.height);
   const scale =
     shape === "phone" ? size.width / layout.width : Math.min(size.width / layout.width, availH / layout.height);
   const offsetX = (size.width - layout.width * scale) / 2;
-  const offsetY = shape === "phone" ? insetTop : insetTop + (availH - layout.height * scale) / 2;
+  const offsetY = shape === "phone" ? 0 : (availH - layout.height * scale) / 2;
 
   const boxes = places.map((place, i) => ({
     place,
@@ -309,7 +309,7 @@ export function IslandScene(props: IslandSceneProps) {
     if (!box) return;
     const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     if (shape === "phone") {
-      ref.current?.scrollTo({ top: Math.max(0, box.y * scale + insetTop - 120), behavior: calm ? "auto" : "smooth" });
+      ref.current?.scrollTo({ top: Math.max(0, box.y * scale - 20), behavior: calm ? "auto" : "smooth" });
       return;
     }
     if (calm) return;
@@ -357,11 +357,12 @@ export function IslandScene(props: IslandSceneProps) {
   return (
     <div
       ref={ref}
-      className={`absolute inset-0 overflow-x-hidden ${shape === "phone" ? "overflow-y-auto overscroll-none" : "overflow-hidden"} bg-kp-sky-top`}
+      style={{ top: insetTop, bottom: insetBottom, left: 0, right: 0 }}
+      className={`absolute overflow-x-hidden ${shape === "phone" ? "overflow-y-auto overscroll-none" : "overflow-hidden"} bg-kp-sky-top`}
       data-testid="v2-island-scene"
       data-shape={shape}
     >
-      <div className="relative" style={{ height: shape === "phone" ? layout.height * scale + insetTop + insetBottom : "100%" }}>
+      <div className="relative" style={{ height: shape === "phone" ? layout.height * scale + (insetBottom ? 20 : 0) : "100%" }}>
         <div
           className={`${FULL} transition-transform duration-700 ease-in-out`}
           style={{
