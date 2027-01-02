@@ -187,3 +187,13 @@ Open gaps: curriculum skills go up to grade 5 only, so grades 6 to 8 get grade 5
 - Checks: tsc clean, 231 unit tests in 22 files pass (13 new), 55 e2e pass, build ok. Round 8 tests that expected the grade 5 clamp were updated to the new grade 6 to 8 behavior.
 - Commit b690949 on kid-play, pushed. Not deployed. Preview database not seeded yet; the startup seed will add the rows on the next preview deploy.
 - Open: sibling races still use the generic older built-in sets; K to 3 goals still have empty required skills so they read 0%; no grades 3 to 5 science or character skills; fallback practice steps are still generic. Step 2 (sessions) not started.
+
+## NL-11 step 2: kid sessions, K to 3 goals, older sibling races (Jan 1, 2027, about 11:12 PM ET)
+
+- Kid sessions (KR5): new additive table child_sessions (migrations/nl11-child-sessions.sql, not applied to the preview database; apply at deploy before the new server starts). A session is recorded when a child starts a lesson or activity, answers a question, or starts or finishes a challenge or sibling race. Play while a parent is viewing as the child is never recorded. Gap rule: play within 30 minutes of the last recorded play continues the same session; more than 30 minutes idle starts a new one. Weeks run Monday to Sunday, America/New_York.
+- Parent dashboard (/parent/dashboard) has a Sessions section with one card per child: "Sessions this week" and a Last 4 weeks list, with neutral wording and no streaks or targets. GET /api/parent/children/:childId/sessions returns 403 unless the logged-in parent owns the child, and 401 when not logged in.
+- K to 3 year-end goals are linked to real skills of their subject and grade by the startup seed, only when their required skills are empty. Progress now counts FLUENT and TRANSFER.
+- Sibling races and beat-your-best rounds for grades 6 to 8 draw from that grade's skill questions at the child's difficulty.
+- Checks: tsc clean, 238 unit tests in 23 files pass (7 new), 56 e2e pass (1 new), build ok.
+- Commits: 6512654 (sessions, goals, races), 4864718 (dashboard card and e2e). kid-play pushed. Not deployed.
+- Open: sessions start counting only after the table exists and the new code is deployed; no backfill from earlier activity. Beat-your-best rounds share the race question picker, so they also use grade 6 to 8 questions. Independent review and phone/desktop walkthrough of steps 1 and 2 still to do before Michael sees it.
