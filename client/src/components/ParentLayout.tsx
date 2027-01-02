@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/collapsible";
 import NeuLearnLogo from "./NeuLearnLogo";
 import { useAuth } from "@/lib/useAuth";
+import { ParentLoginNotice } from "@/components/ui/toaster";
 import { useFeatures } from "@/hooks/useFeatures";
 
 interface ParentLayoutProps {
@@ -157,6 +158,7 @@ export default function ParentLayout({ children }: ParentLayoutProps) {
         <div className="flex flex-col flex-1 overflow-hidden">
           <header className="flex items-center h-14 px-4 border-b bg-white shrink-0">
             <SidebarTrigger data-testid="button-sidebar-toggle" />
+            <ParentLoginNotice />
           </header>
           <main className="flex-1 overflow-auto bg-[var(--neulearn-surface-light)]">
             {children}

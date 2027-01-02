@@ -30,6 +30,7 @@ export default function ParentLogin() {
         toast({
           title: "Account created!",
           description: "Welcome to your homeschool dashboard.",
+          inlineParent: true,
         });
         setLocation("/parent/dashboard");
       } else {
@@ -37,6 +38,7 @@ export default function ParentLogin() {
         toast({
           title: "Welcome back!",
           description: "You've successfully logged in.",
+          inlineParent: true,
         });
         setLocation("/parent/dashboard");
       }

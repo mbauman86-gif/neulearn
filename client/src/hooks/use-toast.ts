@@ -10,6 +10,7 @@ const TOAST_REMOVE_DELAY = 1000000
 
 type ToasterToast = ToastProps & {
   id: string
+  inlineParent?: boolean
   title?: React.ReactNode
   description?: React.ReactNode
   action?: ToastActionElement
@@ -188,4 +189,8 @@ function useToast() {
   }
 }
 
-export { useToast, toast }
+function removeToast(toastId: string) {
+  dispatch({ type: "REMOVE_TOAST", toastId })
+}
+
+export { useToast, toast, removeToast }
