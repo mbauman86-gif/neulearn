@@ -1,7 +1,8 @@
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { skillHref, subjectLabel } from "@/components/SkillEvidenceCard";
+import { skillHref } from "@/components/SkillEvidenceCard";
 import type { SkillList } from "@shared/skillEvidence";
 
 type Play = {
@@ -20,7 +21,10 @@ function goTo(id: string) {
 
 const linkClass = "inline-flex min-h-[40px] items-center text-sm font-medium text-primary underline underline-offset-2";
 
+const GOALS_SHOWN = 3;
+
 export default function ParentChildSummary({ childId, childName }: { childId: string; childName: string }) {
+  const [showAllGoals, setShowAllGoals] = useState(false);
   const play = useQuery<Play>({ queryKey: ["/api/parent/children", childId, "play-summary"] });
   const skills = useQuery<SkillList>({ queryKey: ["/api/parent/children", childId, "skill-evidence"] });
   const sessions = useQuery<{ sessionsThisWeek: number }>({ queryKey: ["/api/parent/children/" + childId + "/sessions"] });
@@ -59,12 +63,33 @@ export default function ParentChildSummary({ childId, childName }: { childId: st
           </div>
           <div data-testid={"summary-goals-" + childId}>
             <dt className="text-xs text-muted-foreground">Year-end goals</dt>
-            <dd>
-              {goals.isLoading ? "Loading..." : goals.isError || !goals.data ? "Goals could not be loaded." :
-                goalList.length > 0
-                  ? goalList.map((g) => subjectLabel(g.subject) + " " + Math.round(g.progressPercent) + "%").join(", ")
-                  : "Year-end goals will appear once there are goals to track."}
-            </dd>
+            {goals.isLoading ? <dd>Loading...</dd> : goals.isError || !goals.data ? <dd>Goals could not be loaded.</dd> :
+              goalList.length > 0 ? (
+                <>
+                  <dd>
+                    <ul className="space-y-0.5">
+                      {(showAllGoals ? goalList : goalList.slice(0, GOALS_SHOWN)).map((g, i) => (
+                        <li key={g.goalTitle + i} className="truncate" title={g.goalTitle}>
+                          {g.goalTitle}: {Math.round(g.progressPercent)}%
+                        </li>
+                      ))}
+                    </ul>
+                  </dd>
+                  {goalList.length > GOALS_SHOWN && (
+                    <dd>
+                      <button
+                        type="button"
+                        data-testid={"summary-goals-toggle-" + childId}
+                        className="min-h-[32px] text-sm font-medium text-primary underline underline-offset-2"
+                        onClick={() => setShowAllGoals((v) => !v)}
+                      >
+                        {showAllGoals ? "Show fewer" : "Show all " + goalList.length + " goals"}
+                      </button>
+                    </dd>
+                  )}
+                  <dd className="text-xs text-muted-foreground">Each percent is the share of that goal's skills {childName} can already do well.</dd>
+                </>
+              ) : <dd>Year-end goals will appear once there are goals to track.</dd>}
           </div>
           <div data-testid={"summary-sessions-" + childId}>
             <dt className="text-xs text-muted-foreground">Sessions</dt>

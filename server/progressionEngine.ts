@@ -346,10 +346,26 @@ export class ProgressionEngine {
     
     const goals = await db.select().from(yearEndGoals)
       .where(eq(yearEndGoals.grade, grade));
-    
+
+    // Values Only children never see faith-only skills. Drop them from each goal's
+    // denominator so the percent stays honest, and skip any goal that is left with no
+    // visible required skills (a faith-only goal must not be revealed to them).
+    const hideFaithGoals = await this.hidesFaith(childId);
+    const goalSkillRows = hideFaithGoals
+      ? await db.select().from(skills)
+      : [];
+    const faithSkillIds = new Set(goalSkillRows.filter((s) => isFaithOnlySkill(s)).map((s) => s.id));
+
     const yearGoalProgress: ProgressionContext["yearGoalProgress"] = [];
     for (const goal of goals) {
-      const requiredSkillIds = goal.requiredSkillIds || [];
+      const originalRequired = goal.requiredSkillIds || [];
+      const requiredSkillIds = hideFaithGoals
+        ? originalRequired.filter((id) => !faithSkillIds.has(id))
+        : originalRequired;
+      // A goal whose required skills were all faith-only is a faith goal for this child; hide it.
+      if (hideFaithGoals && originalRequired.length > 0 && requiredSkillIds.length === 0) {
+        continue;
+      }
       const masteredSkills = await db.select({ count: sql<number>`count(*)` })
         .from(childSkillProgress)
         .where(and(
