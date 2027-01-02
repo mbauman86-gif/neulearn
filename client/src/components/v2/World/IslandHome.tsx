@@ -84,7 +84,7 @@ export function IslandHome(props: IslandHomeProps) {
   const { scene, line, isTalking, effectsMuted, flag, peek, helpTarget, faithLens } = props;
   const glowing = flag === "glowing" || flag === "big-glowing";
   return (
-    <div className="kp-root fixed inset-0 overflow-hidden bg-kp-sand font-kp text-kp-ink" data-testid="v2-today-cub">
+    <div className="kp-root fixed inset-0 overflow-hidden max-[599px]:bg-kp-sand font-kp text-kp-ink" data-testid="v2-today-cub">
       <IslandScene {...scene} insetTop={HEADER_RESERVE} insetBottom={FOOTER_RESERVE} />
 
       <header className="absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-3 p-3 sm:px-4 max-sm:bg-kp-sky max-sm:rounded-b-[28px] max-sm:shadow-md pointer-events-none">
@@ -106,7 +106,7 @@ export function IslandHome(props: IslandHomeProps) {
           </p>
         </div>
         <div className="flex items-center gap-3 pointer-events-auto">
-          {props.olderKid && <CompassBadge />}
+          {props.olderKid && <span className={props.siblingLook && props.siblingLook !== "hidden" && props.onSibling ? "max-[599px]:hidden" : "contents"}><CompassBadge /></span>}
           {faithLens && <FaithLensButton content={faithLens} mode="subtle" size="kid" onOpen={props.onOpenLens} />}
           <KidButton
             label={effectsMuted ? "Turn sounds on" : "Make sounds quiet"}
@@ -129,7 +129,7 @@ export function IslandHome(props: IslandHomeProps) {
           type="button"
           onClick={props.onSibling}
           aria-label="Play with your brother or sister"
-          className={`absolute left-3 sm:left-[124px] bottom-32 sm:bottom-3 z-20 transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
+          className={`island-sibling absolute left-3 sm:left-[124px] bottom-32 sm:bottom-3 z-30 transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
           data-testid="v2-sibling-button"
           data-look={props.siblingLook}
         >

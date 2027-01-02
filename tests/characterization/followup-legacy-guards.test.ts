@@ -50,6 +50,10 @@ describe("follow-up: legacy child-activity guards use isParentViewingAsChild", (
     expect(await sessions(f.childId)).toBe(0);
     expect((await stop(f.parent)).status).toBe(200);
 
+    expect((await f.parent.post("/api/adaptive/lessons/" + l + "/start").send({})).status).toBe(200);
+    expect(await status(l)).toBe("READY"); // ordinary parent also leaves the child's lesson unchanged
+    expect(await sessions(f.childId)).toBe(0);
+
     // The child starts their own lesson: it advances and a session is recorded.
     expect((await f.child.post("/api/adaptive/lessons/" + l + "/start").send({})).status).toBe(200);
     expect(await status(l)).toBe("IN_PROGRESS");
@@ -106,6 +110,12 @@ describe("follow-up: legacy child-activity guards use isParentViewingAsChild", (
     expect((await f.parent.patch("/api/adaptive/lessons/" + l + "/progress").send(body)).status).toBe(200);
     expect((await storage.getLessonInstanceById(l))?.progressStepIndex ?? 0).toBe(0);
     expect((await stop(f.parent)).status).toBe(200);
+
+    const before = await storage.getLessonInstanceById(l);
+    expect((await f.parent.patch("/api/adaptive/lessons/" + l + "/progress").send(body)).status).toBe(200);
+    const after = await storage.getLessonInstanceById(l);
+    expect(after?.progressStepIndex).toEqual(before?.progressStepIndex);
+    expect(after?.progressState).toEqual(before?.progressState);
 
     expect((await f.child.patch("/api/adaptive/lessons/" + l + "/progress").send(body)).status).toBe(200);
     expect((await storage.getLessonInstanceById(l))?.progressStepIndex).toBe(3);

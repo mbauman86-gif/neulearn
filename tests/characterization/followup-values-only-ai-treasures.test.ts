@@ -99,4 +99,17 @@ describe("follow-up: Values Only covers the AI tutor and treasures", () => {
     const res = await kid.get("/api/world/" + childId + "/quiet-hill");
     expect(res.status).toBe(200);
   });
+  it("the AI tutor voice uses the browser fallback when paid voice is disabled", async () => {
+    const previous = process.env.OPENAI_API_KEY;
+    process.env.OPENAI_API_KEY = "preview-disabled-key";
+    try {
+      const { kid } = await family("VALUES_ONLY");
+      const res = await kid.post("/api/ai-teacher/speak").send({ message: "unused", text: "Two plus two is four." });
+      expect(res.status).toBe(200);
+      expect(res.body).toEqual({ fallback: "browser" });
+    } finally {
+      if (previous === undefined) delete process.env.OPENAI_API_KEY;
+      else process.env.OPENAI_API_KEY = previous;
+    }
+  });
 });

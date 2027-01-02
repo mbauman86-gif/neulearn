@@ -342,6 +342,11 @@ aiTutorRouter.post("/speak", requireAuth, async (req: any, res) => {
       return res.status(400).json({ error: "Text is required" });
     }
 
+    const key = process.env.OPENAI_API_KEY;
+    if (!key || !key.startsWith("sk-") || key.length <= 20) {
+      return res.json({ fallback: "browser" });
+    }
+
     // Generate speech using OpenAI TTS
     const mp3Response = await openaiDirect.audio.speech.create({
       model: "tts-1",
@@ -359,7 +364,7 @@ aiTutorRouter.post("/speak", requireAuth, async (req: any, res) => {
     });
   } catch (error: any) {
     console.error("TTS error:", error);
-    res.status(500).json({ error: error.message });
+    res.status(503).json({ error: "Audio is temporarily unavailable." });
   }
 });
 

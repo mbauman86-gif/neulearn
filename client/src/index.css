@@ -632,3 +632,15 @@
     padding-right: 0;
   }
 }
+
+/* On phones the sibling button sits in the open middle of the top bar,
+   so it never covers a sign while the island scrolls. */
+@media (max-width: 599px) {
+  .island-sibling {
+    top: 16px;
+    bottom: auto;
+    left: 100px;
+    width: 64px;
+    height: 64px;
+  }
+}

@@ -1166,6 +1166,10 @@ CRITICAL REQUIREMENTS:
       
       const fullScript = scriptParts.join(' ');
       
+      if (!aiVoiceEnabled()) {
+        return res.status(503).json({ error: "Audio is temporarily unavailable.", fallback: "browser" });
+      }
+
       // Generate TTS using OpenAI with a friendly voice
       // Nova voice is warm and friendly, perfect for children
       const mp3Response = await openaiDirect.audio.speech.create({
@@ -1185,7 +1189,7 @@ CRITICAL REQUIREMENTS:
       res.send(buffer);
     } catch (error: any) {
       console.error("Error generating audio:", error);
-      res.status(500).json({ error: error.message || "Failed to generate audio" });
+      res.status(503).json({ error: "Audio is temporarily unavailable.", fallback: "browser" });
     }
   });
 
@@ -2036,6 +2040,8 @@ CRITICAL REQUIREMENTS:
       
       // A parent viewing as the child previews without writing.
       if (isParentViewingAsChild(req)) return res.json(lesson);
+      // Only the child starts a lesson. Parents resume skipped lessons from the Lessons page.
+      if (!req.session.childId) return res.json(lesson);
       const updated = await storage.updateLessonInstanceStatus(req.params.lessonId, "IN_PROGRESS");
       // Only the child's own start counts as the child's activity; a parent's never does.
       if (req.session.childId) await recordKidActivity(lesson.childId, "child");
@@ -2077,6 +2083,8 @@ CRITICAL REQUIREMENTS:
       
       // A parent viewing as the child previews without saving the child's resume point.
       if (isParentViewingAsChild(req)) return res.json(lesson);
+      // Parent sessions never overwrite the child's own resume point.
+      if (!req.session.childId) return res.json(lesson);
       const updated = await storage.saveLessonProgress(
         req.params.lessonId,
         progressStepIndex,

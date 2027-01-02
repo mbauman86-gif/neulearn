@@ -279,8 +279,8 @@ export function IslandScene(props: IslandSceneProps) {
   // island fits (desktop) or scrolls (phone) in the space between them, so no sign is ever
   // hidden behind either. When a parent views as the child, the top band also holds the
   // parent bar, so the usable height shrinks exactly as the reserves grow.
-  const insetTop = props.insetTop ?? 0;
-  const insetBottom = props.insetBottom ?? 0;
+  const insetTop = shape === "phone" ? props.insetTop ?? 0 : 0;
+  const insetBottom = shape === "phone" ? props.insetBottom ?? 0 : 0;
   const availH = Math.max(1, size.height);
   const scale =
     shape === "phone" ? size.width / layout.width : Math.min(size.width / layout.width, availH / layout.height);

@@ -228,9 +228,30 @@ for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 
           const sb = (await sibling.boundingBox())!;
           const others = await page
             .locator('[data-testid^="v2-queue-card-"], [data-testid^="v2-area-more-"], [data-testid$="-starter"], [data-testid="v2-quiet-hill"], [data-testid="v2-challenge-flag"], [data-testid="v2-treasure-chest-button"], [data-testid="v2-stuck-button"], [data-testid="v2-break-button"]')
-            .evaluateAll((els) => els.map((el) => ({ id: el.getAttribute("data-testid"), r: el.getBoundingClientRect().toJSON() })));
+            .evaluateAll((els) => els.map((el) => {
+              const r = el.getBoundingClientRect().toJSON();
+              // Only the visible part of the scrolling phone island can be covered.
+              const scene = el.closest('[data-testid="v2-island-scene"]');
+              if (scene && scene.getAttribute("data-shape") === "phone") {
+                const clip = scene.getBoundingClientRect();
+                const top = Math.max(r.top, clip.top);
+                const bottom = Math.min(r.bottom, clip.bottom);
+                r.y = top;
+                r.top = top;
+                r.bottom = Math.max(top, bottom);
+                r.height = Math.max(0, bottom - top);
+              }
+              return { id: el.getAttribute("data-testid"), r };
+            }));
+          if (viewport.width < 600) {
+            const clip = (await page.getByTestId("v2-island-scene").boundingBox())!;
+            expect(rectGap(sb, clip), "phone sibling button stays outside the island").toBeGreaterThanOrEqual(0);
+            const neighbors = await page.getByTestId("v2-today-cub").locator("header button").evaluateAll((els) =>
+              els.map((el) => ({ id: el.getAttribute("data-testid"), r: el.getBoundingClientRect().toJSON() })));
+            for (const n of neighbors) expect(rectGap(sb, n.r), "sibling vs header " + n.id).toBeGreaterThanOrEqual(0);
+          }
           for (const o of others) {
-            if (o.r.width === 0) continue;
+            if (o.r.width === 0 || o.r.height === 0) continue;
             expect(rectGap(sb, o.r), `scroll ${s}: sibling vs ${o.id}`).toBeGreaterThanOrEqual(0);
           }
         }

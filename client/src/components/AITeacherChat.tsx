@@ -307,13 +307,24 @@ export default function AITeacherChat({
       }
       return res.json();
     },
-    onSuccess: (data) => {
+    onSuccess: (data, text) => {
       if (data.audio) {
         playAudio(data.audio);
+      } else if (data.fallback === "browser" && window.speechSynthesis) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 0.9;
+        window.speechSynthesis.speak(utterance);
       }
       setPendingAudioMessage(null);
     },
-    onError: () => {
+    onError: (_error, text) => {
+      if (window.speechSynthesis && text) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(text);
+        utterance.rate = 0.9;
+        window.speechSynthesis.speak(utterance);
+      }
       setPendingAudioMessage(null);
     },
   });
