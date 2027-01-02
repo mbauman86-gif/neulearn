@@ -83,20 +83,24 @@ export default function AdaptationCard({ childId, childName }: { childId: string
           <Sparkles className="w-4 h-4 text-primary" />
           How NeuLearn is adapting for {childName}
         </CardTitle>
-        <div className="flex items-center gap-2">
+        <label className="flex min-h-[44px] shrink-0 cursor-pointer items-center gap-2">
           <span className="text-xs text-muted-foreground flex items-center gap-1">
             <Pin className="w-3 h-3" /> Pin
           </span>
           <Switch
             checked={!!data?.state?.pinned}
             onCheckedChange={() => pinMutation.mutate()}
-            disabled={pinMutation.isPending}
-            data-testid={`adaptation-pin-${childId}`}
+            disabled={pinMutation.isPending || !data}
+            data-testid={"adaptation-pin-" + childId}
             aria-label="Pin the current setup so NeuLearn makes no automatic changes"
+            aria-describedby={"adaptation-pin-help-" + childId}
           />
-        </div>
+        </label>
       </CardHeader>
       <CardContent className="space-y-4">
+        <p id={"adaptation-pin-help-" + childId} className="text-sm leading-snug" data-testid={"adaptation-pin-help-" + childId}>
+          <span className="font-medium">Pin:</span> turn on to keep this setup and stop automatic changes. Turn off to let NeuLearn adjust lessons again.
+        </p>
         {play && (
           <section className="space-y-2" data-testid={`play-summary-${childId}`}>
             <div className="flex gap-2 text-sm leading-snug" data-testid={`play-chosen-${childId}`}>
@@ -157,20 +161,33 @@ export default function AdaptationCard({ childId, childName }: { childId: string
                   </li>
                 ))}
               </ul>
-              {latestActiveChange && (
-                <div className="mt-3">
+              {latestActiveChange ? (
+                <div className="mt-3 space-y-2">
+                  <p id={"adaptation-undo-help-" + childId} className="text-sm leading-snug" data-testid={"adaptation-undo-help-" + childId}>
+                    <span className="font-medium">Undo</span> restores the previous setting by reversing this change: "{data?.summaryLines[data.changes.indexOf(latestActiveChange)] ?? latestActiveChange.summary}" Lessons and progress stay as they are.
+                  </p>
                   <Button
                     variant="outline"
                     size="sm"
+                    className="min-h-[44px]"
                     onClick={() => undoMutation.mutate(latestActiveChange.id)}
                     disabled={undoMutation.isPending}
-                    data-testid={`adaptation-undo-${childId}`}
+                    aria-describedby={"adaptation-undo-help-" + childId}
+                    data-testid={"adaptation-undo-" + childId}
                   >
                     <Undo2 className="w-3 h-3 mr-1" />
                     Undo latest change
                   </Button>
                 </div>
+              ) : (
+                <p className="mt-3 text-sm text-muted-foreground" data-testid={"adaptation-undo-help-" + childId}>
+                  Undo: there are no changes to undo right now. When NeuLearn changes something, Undo will put back the previous setting.
+                </p>
               )}
+            </section>
+
+            <section className="border-t pt-3 text-sm leading-snug" data-testid={"adaptation-fresh-help-" + childId}>
+              <span className="font-medium">Need a fresh set of activities?</span> After {childName} finishes all of today's activities, go to My Children and tap View as Child. At the bottom of {childName}'s island, tap "Make a fresh set for today". {childName} can also tap a place on the island to find something new.
             </section>
 
             <section className="border-t pt-3" data-testid={`competition-${childId}`} data-level={competition}>
