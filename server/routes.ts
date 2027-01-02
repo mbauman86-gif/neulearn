@@ -1,3 +1,4 @@
+import { isParentViewingAsChild } from "./core/auth/parentPreview";
 import { filterFaithContent, isFaithEntry, removeFaithSentences } from "@shared/faithFilter";
 import { isFaithMode } from "@shared/quietHill";
 import { faithAudioGuard, faithResponseFilter } from "./faithResponseFilter";
@@ -1192,9 +1193,8 @@ CRITICAL REQUIREMENTS:
         return res.status(403).json({ error: "Access denied" });
       }
 
-
       // NL-14 G1: a parent viewing as the child never changes the child's progress.
-      if (req.session.impersonation) {
+      if (isParentViewingAsChild(req)) {
         return res.json({
           message: "Parent preview. Nothing was added to the child's progress.",
           parentPreview: true,
@@ -1541,7 +1541,7 @@ CRITICAL REQUIREMENTS:
       }
 
       // NL-14 G1: a parent viewing as the child never changes the child's progress.
-      if (req.session.impersonation) {
+      if (isParentViewingAsChild(req)) {
         return res.json({
           message: "Parent preview. Nothing was added to the child's progress.",
           parentPreview: true,
@@ -2831,7 +2831,7 @@ Does the child's answer meet the criteria?`
         return res.status(403).json({ error: "Access denied" });
       }
       
-      if (req.session.userId) {
+      if (isParentViewingAsChild(req)) {
         return res.json({ message: "Parent preview. The lesson stays as it is for the child.", lesson, parentPreview: true });
       }
 
@@ -2866,7 +2866,7 @@ Does the child's answer meet the criteria?`
         return res.status(400).json({ error: "This lesson is not skipped" });
       }
       
-      if (req.session.userId) {
+      if (isParentViewingAsChild(req)) {
         return res.json({ message: "Parent preview. The lesson stays as it is for the child.", lesson, parentPreview: true });
       }
 
@@ -3260,7 +3260,7 @@ Does the child's answer meet the criteria?`
       const { scoreMasteryCheck } = await import("./masteryCheck");
       // NL-14 G1: count only the child's own answers, and never move mastery for a parent preview.
       const verdict = await scoreMasteryCheck(lesson.id, { childAnswersOnly: true });
-      if (req.session.userId) {
+      if (isParentViewingAsChild(req)) {
         return res.json({ ...verdict, parentPreview: true, scored: false });
       }
 
@@ -3701,7 +3701,7 @@ Does the child's answer meet the criteria?`
         return res.json({ tile, message: "Tile already completed" });
       }
 
-      if (req.session.userId) {
+      if (isParentViewingAsChild(req)) {
         return res.json({ tile, message: "Parent preview. Nothing was added to the child's progress.", parentPreview: true });
       }
 
