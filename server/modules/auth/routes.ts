@@ -9,6 +9,14 @@ import { insertUserSchema } from "@shared/schema";
 // Extract first.") — handler bodies unchanged, location only.
 export const authRouter = Router();
 
+// Round 8: the light grown-up touch and picture-first sibling answers both need the
+// child's own reading stage client side. Read from this child's own settings only, so
+// no other child's data is ever exposed.
+async function readingStageOf(childId: string): Promise<string> {
+  const settings = await storage.getChildSettings(childId);
+  return settings?.readingStage ?? "pre_reader";
+}
+
   // Parent authentication routes
 authRouter.post("/api/auth/signup", async (req, res) => {
     try {
@@ -106,10 +114,11 @@ authRouter.get("/api/auth/me", requireAuth, async (req: any, res) => {
         delete req.session.childId;
         return res.status(404).json({ error: "Child not found" });
       }
-      return res.json({ 
-        id: child.id, 
-        name: child.name, 
+      return res.json({
+        id: child.id,
+        name: child.name,
         grade: child.grade,
+        readingStage: await readingStageOf(child.id),
         parentId: child.parentId,
         role: "CHILD",
         impersonatedByParentId: req.session.impersonation.parentUserId
@@ -129,15 +138,16 @@ authRouter.get("/api/auth/me", requireAuth, async (req: any, res) => {
       if (!child) {
         return res.status(404).json({ error: "Child not found" });
       }
-      return res.json({ 
-        id: child.id, 
-        name: child.name, 
+      return res.json({
+        id: child.id,
+        name: child.name,
         grade: child.grade,
+        readingStage: await readingStageOf(child.id),
         parentId: child.parentId,
         role: "CHILD"
       });
     }
-    
+
     return res.status(404).json({ error: "Session invalid" });
   });
 
@@ -161,19 +171,21 @@ authRouter.post("/api/auth/child/login", async (req, res) => {
       delete req.session.impersonation;
       req.session.childId = child.id;
       req.session.role = "CHILD";
-      
+      const readingStage = await readingStageOf(child.id);
+
       // Explicitly save session before responding
       req.session.save((err: any) => {
         if (err) {
           console.error('[AUTH] Session save error:', err);
           return res.status(500).json({ error: "Session error" });
         }
-        res.json({ 
-          child: { 
-            id: child.id, 
-            name: child.name, 
+        res.json({
+          child: {
+            id: child.id,
+            name: child.name,
             grade: child.grade,
-            parentId: child.parentId 
+            readingStage,
+            parentId: child.parentId
           }
         });
       });
@@ -210,12 +222,13 @@ authRouter.post("/api/parent/impersonate/:childId", requireAuth, async (req: any
       };
       // Note: Keep userId and role="PARENT" so parent APIs still work
 
-      res.json({ 
-        child: { 
-          id: child.id, 
-          name: child.name, 
+      res.json({
+        child: {
+          id: child.id,
+          name: child.name,
           grade: child.grade,
-          parentId: child.parentId 
+          readingStage: await readingStageOf(child.id),
+          parentId: child.parentId
         },
         impersonating: true
       });

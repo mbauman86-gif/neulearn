@@ -28,8 +28,10 @@ export function greetingForTimeOfDay(hour: number): string {
   return GREETINGS[4];
 }
 
-export function todayGreeting(hour: number, childName: string): string {
-  return `${greetingForTimeOfDay(hour)}, ${childName}.`;
+export function todayGreeting(hour: number, childName: string, olderKid = false): string {
+  const hi = `${greetingForTimeOfDay(hour)}, ${childName}.`;
+  // Round 8: grade 5 and up get a slightly more mature greeting, same island.
+  return olderKid ? `${hi} Where do you want to start?` : hi;
 }
 
 export const TAP_YOUR_PICTURE = "Tap your picture!";
@@ -69,7 +71,8 @@ export const EFFECTS_ON = "Sounds are on.";
 export const EFFECTS_OFF = "Sounds are quiet.";
 
 export const signLine = (title: string, isStretch: boolean) => (isStretch ? `${title}. A bonus one!` : `${title}.`);
-export const gateLine = (placeName: string) => `Find something new in ${placeName}.`;
+/** Round 8: an inviting open starter sign replaces the closed-looking gate. */
+export const startLine = (placeName: string) => `Let's start in ${placeName}.`;
 export const invitationLine = (placeName: string) => `${placeName} has something new. Want to peek?`;
 export const homecomingLine = (placeName: string, treeGrew: boolean) =>
   treeGrew ? `Look! ${placeName} is growing, and so are you.` : `Look! ${placeName} has a new flower.`;

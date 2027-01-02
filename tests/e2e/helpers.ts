@@ -34,21 +34,25 @@ export const dayOf = (daysAgo = 0) => at(daysAgo).toISOString().slice(0, 10);
 
 export async function seedFamily(
   db: Db,
-  options: { name?: string; faithMode?: string; subjects?: string[] } = {},
+  options: { name?: string; faithMode?: string; subjects?: string[]; grade?: string; readingStage?: string } = {},
 ): Promise<{ parent: Parent; child: Child }> {
-  const { name = "Elijah", faithMode = "VALUES_ONLY", subjects = ["READING", "MATH", "CHARACTER"] } = options;
+  const {
+    name = "Elijah", faithMode = "VALUES_ONLY", subjects = ["READING", "MATH", "CHARACTER"], grade = "K", readingStage,
+  } = options;
   const tag = randomUUID().slice(0, 8);
   const email = `play-${tag}@example.com`;
   const parent = (await db.query("insert into users (email, password_hash, role) values ($1, $2, 'PARENT') returning id", [email, await passwordHash])).rows[0];
   const username = `play-${tag}`;
   const child = (
-    await db.query("insert into children (parent_id, name, grade, username, pin_hash) values ($1, $2, 'K', $3, $4) returning id", [
-      parent.id, name, username, await pinHash,
+    await db.query("insert into children (parent_id, name, grade, username, pin_hash) values ($1, $2, $3, $4, $5) returning id", [
+      parent.id, name, grade, username, await pinHash,
     ])
   ).rows[0];
-  await db.query("insert into child_settings (child_id, faith_mode, subjects_enabled) values ($1, $2, $3::json)", [
-    child.id, faithMode, JSON.stringify(subjects),
-  ]);
+  await db.query(
+    `insert into child_settings (child_id, faith_mode, subjects_enabled${readingStage ? ", reading_stage" : ""})
+     values ($1, $2, $3::json${readingStage ? ", $4" : ""})`,
+    readingStage ? [child.id, faithMode, JSON.stringify(subjects), readingStage] : [child.id, faithMode, JSON.stringify(subjects)],
+  );
   return { parent: { id: parent.id, email, password: PASSWORD }, child: { id: child.id, name, username, pin: PIN } };
 }
 

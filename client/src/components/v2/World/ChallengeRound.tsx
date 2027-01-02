@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Volume2, X } from "lucide-react";
 import { optionAnswerMatches, questionOptions } from "@shared/answerMatch";
+import type { Countables } from "@shared/countables";
 import type { NewTreasure } from "@shared/treasures";
 import type { PlayEffects } from "@shared/play";
 import { apiRequest } from "@/lib/queryClient";
@@ -18,15 +19,20 @@ import {
 import { AnswerTiles } from "../primitives/AnswerTiles";
 import { AriCub } from "../primitives/AriCub";
 import { CelebrationShow } from "../primitives/Celebration";
+import { CountingObjects } from "../primitives/CountingObjects";
 import { KidButton } from "../primitives/KidButton";
 import { StarRow } from "../primitives/StarRow";
 import { FlagArt, TreasureArt } from "../art/TreasureArt";
+import { answerPictureMode } from "../art/Pictures";
 import { KidPanel } from "./KidPanel";
 import { SeaBackdrop } from "./Seascape";
 
 interface Round {
   readonly id: string;
-  readonly questions: ReadonlyArray<{ questionId: string; prompt: string; type: string; options: string[]; correctAnswer: string | number }>;
+  readonly questions: ReadonlyArray<{
+    questionId: string; prompt: string; type: string; options: string[]; correctAnswer: string | number;
+    countables?: Countables;
+  }>;
   readonly best: number;
   readonly total: number;
 }
@@ -46,7 +52,8 @@ export interface ChallengeRoundProps {
   readonly source: "flag" | "offer";
   readonly best: number;
   readonly reveal: PlayEffects["treasureReveal"];
-  readonly pictureMode?: boolean;
+  /** The viewing child's own reading stage. Picture-first answers for a pre-reader. */
+  readonly preReader?: boolean;
   /** The child said "not now" before starting. */
   readonly onDecline: () => void;
   readonly onClose: () => void;
@@ -54,7 +61,7 @@ export interface ChallengeRoundProps {
 
 const RESULT_LINES = { beat: CHALLENGE_BEAT, "matched-perfect": CHALLENGE_PERFECT, played: CHALLENGE_PLAYED } as const;
 
-export function ChallengeRound({ childId, source, best, reveal, pictureMode = false, onDecline, onClose }: ChallengeRoundProps) {
+export function ChallengeRound({ childId, source, best, reveal, preReader = false, onDecline, onClose }: ChallengeRoundProps) {
   const { speak, speakSequence, stop, isTalking } = useNarration();
   const [round, setRound] = useState<Round | null>(null);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -204,6 +211,7 @@ export function ChallengeRound({ childId, source, best, reveal, pictureMode = fa
                 </KidButton>
                 <p className="font-kp-learn font-bold text-[26px] sm:text-[36px] leading-tight text-kp-ink">{question.prompt}</p>
               </div>
+              {preReader && question.countables && <CountingObjects countables={question.countables} />}
               <AnswerTiles
                 key={question.questionId}
                 options={questionOptions(question)}
@@ -211,7 +219,7 @@ export function ChallengeRound({ childId, source, best, reveal, pictureMode = fa
                 right={picked ? (picked.right ? picked.answer : questionOptions(question).find((o) => optionAnswerMatches(o, question.correctAnswer, questionOptions(question))) ?? null) : null}
                 together={null}
                 reading={null}
-                pictureMode={pictureMode}
+                pictureMode={answerPictureMode(questionOptions(question), preReader)}
                 bigTargets={false}
                 disabled={picked !== null}
                 onPick={pick}

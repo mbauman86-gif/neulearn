@@ -1,4 +1,5 @@
 import { isFaithMode } from "@shared/quietHill";
+import { gradeForSkillPicking, SKILL_GRADES } from "@shared/grade";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
 import { startQueueItem, type AdaptableItem } from "./dailyQueueEngine";
@@ -28,7 +29,6 @@ import type { DailyQueueItem, LessonAttempt, LessonInstance, Skill } from "@shar
 const DAY_MS = 24 * 60 * 60 * 1000;
 const INVITE_WINDOW_DAYS = 3;
 const INVITE_MIN_FINISHES = 2;
-const GRADES = ["K", "1", "2", "3", "4", "5"];
 
 const daysAgo = (days: number) => new Date(Date.now() - days * DAY_MS);
 const toDateStr = (d: Date) => d.toISOString().slice(0, 10);
@@ -331,13 +331,16 @@ export class WorldEngine {
     const today = new Set(items.map((i) => i.skillId));
     const byId = new Map(skills.map((s) => [s.id, s]));
 
-    const gradeIndex = GRADES.indexOf(child.grade);
+    // Grades above 5 (no curriculum that high) are clamped to 5, the hardest content
+    // the curriculum has, so an older child still gets real skills instead of none.
+    const clampedGrade = gradeForSkillPicking(child.grade);
+    const gradeIndex = SKILL_GRADES.indexOf(clampedGrade as (typeof SKILL_GRADES)[number]);
     const steps = [
-      { grade: child.grade, reason: "ready" as const },
-      { grade: GRADES[gradeIndex + 1], reason: "next-grade" as const },
+      { grade: clampedGrade, reason: "ready" as const },
+      { grade: SKILL_GRADES[gradeIndex + 1], reason: "next-grade" as const },
     ];
     for (const { grade, reason } of steps) {
-      if (!grade || (reason === "next-grade" && gradeIndex < 0)) continue;
+      if (!grade) continue;
       const ready = (await progressionEngine.getReadyToLearnSkills(childId, subject, grade)).filter((node) => {
         // Some skills list what comes first on the skill itself, not as a link.
         const needs = byId.get(node.id)?.prerequisiteSkillIds ?? [];
@@ -358,7 +361,7 @@ export class WorldEngine {
       known.find((s) => !today.has(s.id)) ??
       known[0] ??
       // Nothing practiced on record either: the first skill of this place still opens.
-      skills.find((s) => s.subject === subject && GRADES.indexOf(s.gradeLevel) <= Math.max(0, gradeIndex)) ??
+      skills.find((s) => s.subject === subject && SKILL_GRADES.indexOf(s.gradeLevel as (typeof SKILL_GRADES)[number]) <= gradeIndex) ??
       skills.find((s) => s.subject === subject);
     return skill ? { skill, reason: "practice" } : null;
   }

@@ -57,6 +57,7 @@ export default function TodayCubDemo() {
         onOpenItem: () => say("This is a preview."),
         onHearItem: (item) => say(`${item.title}.`),
         onOpenGate: () => say("This is a preview."),
+        onHearGate: (subject) => say(`Let's start in ${PLACES.find((p) => p.subject === subject)?.name ?? "this place"}.`),
         onQuietHill: () => say("This is a preview."),
       }}
       line={line}

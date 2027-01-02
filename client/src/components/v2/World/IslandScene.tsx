@@ -63,6 +63,8 @@ export interface IslandSceneProps {
   readonly onOpenItem: (id: string) => void;
   readonly onHearItem: (item: IslandItem) => void;
   readonly onOpenGate: (subject: PlaceSubject) => void;
+  /** Speak "Let's start in <place>" for the open starter sign, without opening it. */
+  readonly onHearGate: (subject: PlaceSubject) => void;
   readonly onQuietHill: () => void;
   readonly onSeeAll?: () => void;
 }
@@ -103,18 +105,6 @@ function Butterfly() {
       <circle cx="13" cy="16" r="3.4" fill={KP.sun} />
       <circle cx="47" cy="16" r="3.4" fill={KP.sun} />
     </svg>
-  );
-}
-
-function Paw() {
-  return (
-    <g fill={KP["mane-deep"]}>
-      <ellipse cx="50" cy="70" rx="15" ry="12" />
-      <circle cx="31" cy="55" r="6.5" />
-      <circle cx="43" cy="46" r="7" />
-      <circle cx="57" cy="46" r="7" />
-      <circle cx="69" cy="55" r="6.5" />
-    </g>
   );
 }
 
@@ -189,28 +179,52 @@ function MoreSigns({ place, x, y, size, busy, onOpen }: { place: IslandPlace; x:
   );
 }
 
-function Gate({
-  place, x, y, busy, opening, onOpen,
-}: { place: IslandPlace; x: number; y: number; busy: boolean; opening: boolean; onOpen: () => void }) {
+/**
+ * An open starter sign for a place with nothing waiting: a picture of the place's
+ * subject and a play sparkle, never a closed-looking door. Tapping it opens something
+ * new there (the same gate action as before); the speaker says "Let's start in <place>"
+ * first, without opening it.
+ */
+function StarterSign({
+  place, x, y, size, busy, opening, onOpen, onHear,
+}: {
+  place: IslandPlace; x: number; y: number; size: number; busy: boolean; opening: boolean;
+  onOpen: () => void; onHear: () => void;
+}) {
   return (
-    <button
-      type="button"
-      onClick={onOpen}
-      disabled={busy}
-      aria-label={`Find something new in ${place.name}`}
-      className="absolute w-[112px] h-[124px] transition-transform active:translate-y-1"
-      style={{ left: x - 56, top: y - 66 }}
-      data-testid={`v2-area-more-${place.subject.toLowerCase()}`}
+    <div
+      className="absolute"
+      style={{ left: x - size / 2, top: y - size / 2, width: size, height: size + SPEAKER - OVERLAP }}
     >
-      <svg viewBox="0 0 100 110" className="w-full h-full overflow-visible" aria-hidden>
-        <ellipse cx="50" cy="60" rx="52" ry="54" fill={KP["sun-light"]} className="kp-from-middle animate-kp-glow" />
-        <path d="M12 106 V52 Q12 8 50 8 Q88 8 88 52 V106Z" fill={KP.bark} />
-        <path d="M22 106 V54 Q22 19 50 19 Q78 19 78 54 V106Z" fill={opening ? KP.sun : KP.cream} />
-        <Paw />
-        <circle cx="50" cy="9" r="8" fill={KP.coral} />
-        <ellipse cx="50" cy="106" rx="46" ry="5" fill={KP["bark-deep"]} />
-      </svg>
-    </button>
+      <span className="absolute left-1/2 -translate-x-1/2 w-3 rounded-full bg-kp-bark" style={{ top: size - 8, height: SPEAKER }} aria-hidden />
+      <span className="absolute -inset-3 rounded-full bg-kp-sun-light animate-kp-glow" style={{ height: size + 24 }} aria-hidden />
+      <button
+        type="button"
+        onClick={onOpen}
+        disabled={busy}
+        aria-busy={opening}
+        aria-label={`Let's start in ${place.name}`}
+        className="relative block w-full rounded-full bg-kp-cream border-[6px] border-kp-sun-deep shadow-lg transition-transform active:translate-y-1"
+        style={{ height: size, padding: size * 0.1 }}
+        data-testid={`v2-area-more-${place.subject.toLowerCase()}`}
+      >
+        <Picture name={skillPicture(undefined, place.subject)} />
+        <svg viewBox="-12 -12 24 24" className="absolute -top-2 -right-2" style={{ width: size * 0.34 }} aria-hidden>
+          <circle r="11" fill={KP.berry} />
+          <path d="M0 -8 Q1.4 -1.4 8 0 Q1.4 1.4 0 8 Q-1.4 1.4 -8 0 Q-1.4 -1.4 0 -8Z" fill={KP.cream} />
+        </svg>
+      </button>
+      <button
+        type="button"
+        onClick={onHear}
+        aria-label={`Hear: Let's start in ${place.name}`}
+        className="absolute left-1/2 -translate-x-1/2 rounded-full bg-kp-ocean-deep text-white border-b-4 border-kp-ink/40 flex items-center justify-center shadow active:translate-y-0.5"
+        style={{ top: size - OVERLAP, width: SPEAKER, height: SPEAKER }}
+        data-testid={`v2-area-more-${place.subject.toLowerCase()}-speaker`}
+      >
+        <Volume2 size={30} strokeWidth={2.6} aria-hidden />
+      </button>
+    </div>
   );
 }
 
@@ -237,7 +251,7 @@ function slotsFor(count: number, ariHere: boolean, width: number) {
 export function IslandScene(props: IslandSceneProps) {
   const {
     quietHill, treasures, ariItemId, ariMood, invitation, homecoming, opening, highlight,
-    onOpenItem, onHearItem, onOpenGate, onQuietHill,
+    onOpenItem, onHearItem, onOpenGate, onHearGate, onQuietHill,
   } = props;
   const { ref, size } = useScreenShape();
   const shape: Shape = shapeFor(size.width, size.height);
@@ -432,13 +446,15 @@ export function IslandScene(props: IslandSceneProps) {
                     />
                   ))
                 ) : (
-                  <Gate
+                  <StarterSign
                     place={place}
                     x={width / 2}
                     y={signY + 6}
+                    size={signSize}
                     busy={busy}
                     opening={opening === place.subject || highlight === "gates"}
                     onOpen={() => onOpenGate(place.subject)}
+                    onHear={() => onHearGate(place.subject)}
                   />
                 )}
               </div>

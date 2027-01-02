@@ -15,10 +15,11 @@ import { ArrowRight, RotateCcw } from "lucide-react";
 import { useAuth } from "@/lib/useAuth";
 import { useNarration, recordChildSignal } from "@/lib/useNarration";
 import {
-  CHALLENGE_NOT_NOW, EFFECTS_OFF, EFFECTS_ON, gateLine, HOME_ALL_DONE, HOME_HELP, HOME_HELP_CHALLENGE, HOME_HOW_TO,
-  HOME_LOAD_FAILED, homecomingLine, invitationLine, LESSON_START_FAILED_MESSAGE, signLine, todayChoicesAnnouncement,
+  CHALLENGE_NOT_NOW, EFFECTS_OFF, EFFECTS_ON, HOME_ALL_DONE, HOME_HELP, HOME_HELP_CHALLENGE, HOME_HOW_TO,
+  HOME_LOAD_FAILED, homecomingLine, invitationLine, LESSON_START_FAILED_MESSAGE, signLine, startLine, todayChoicesAnnouncement,
   todayGreeting, treasureInChest, treasureOnIsland, treasurePeek, WELCOME_BACK,
 } from "@/lib/childCopy";
+import { isOlderKidGrade } from "@shared/grade";
 import { apiRequest } from "@/lib/queryClient";
 import { effectsMuted, playSound, setEffectsMuted } from "@/lib/playSounds";
 import { readGrowth, saveGrowth, takeHomecoming, type GrowthSnapshot } from "@/lib/playMemory";
@@ -91,6 +92,10 @@ export default function TodayPage() {
   const { child, isImpersonating, logout } = useAuth();
   const [, navigate] = useLocation();
   const childId = child?.id;
+  // Round 8: a light grown-up touch for grade 5 and up, and picture-first sibling
+  // answers for a pre-reader. Little ones (grade K to 4) see no change either way.
+  const olderKid = !!child && isOlderKidGrade(child.grade);
+  const preReader = !!child && child.readingStage === "pre_reader";
   const queryClient = useQueryClient();
   const { speak, speakSequence, isTalking } = useNarration();
 
@@ -204,7 +209,7 @@ export default function TodayPage() {
       setHomecoming(home);
       lines.push(homecomingLine(PLACES[cameFrom].name, home.grownSkillIds.size > 0));
     } else {
-      lines.push(todayGreeting(new Date().getHours(), child.name));
+      lines.push(todayGreeting(new Date().getHours(), child.name, olderKid));
     }
     if (world) saveGrowth(childId, snapshotOf(world));
 
@@ -321,7 +326,7 @@ export default function TodayPage() {
   };
 
   const openGate = (subject: PlaceSubject) => {
-    setLine(gateLine(PLACES[subject].name));
+    setLine(startLine(PLACES[subject].name));
     void openLesson(subject, subject, async () => {
       const res = await apiRequest("POST", `/api/daily-queue/${queue.id}/areas/${subject}/next`);
       const next = (await res.json()) as { lessonInstanceId: string; queueId: string; itemId: string };
@@ -399,15 +404,17 @@ export default function TodayPage() {
         onOpenItem: openItem,
         onHearItem: (item) => void say([signLine(item.title, item.section === "stretch")], undefined, "replay"),
         onOpenGate: openGate,
+        onHearGate: (subject) => void say([startLine(PLACES[subject].name)], undefined, "replay"),
         onQuietHill: () => setOverlay("quiet-hill"),
         onSeeAll: () => void say([HOME_HOW_TO]),
       }}
-      line={line || todayGreeting(new Date().getHours(), child.name)}
+      line={line || todayGreeting(new Date().getHours(), child.name, olderKid)}
       isTalking={isTalking}
       effectsMuted={muted}
       flag={effects?.flag ?? "hidden"}
       peek={peek}
       helpTarget={helpTarget}
+      olderKid={olderKid}
       faithLens={world?.faith.showLensOnHome ? FAITH_LENS : null}
       onOpenLens={() => void speakSequence([FAITH_LENS.scripture, FAITH_LENS.tieIn])}
       onHearAgain={() => void say(lastLines.current.length ? lastLines.current : [HOME_HOW_TO], undefined, "replay")}
@@ -446,6 +453,7 @@ export default function TodayPage() {
         <SiblingChallenge
           childId={childId}
           home={siblingHome}
+          preReader={preReader}
           onClose={() => {
             setOverlay(null);
             void queryClient.invalidateQueries({ queryKey: worldKey });
@@ -459,6 +467,7 @@ export default function TodayPage() {
           source={challengeSource}
           best={world.play.challenge.best}
           reveal={world.play.effects.treasureReveal}
+          preReader={preReader}
           onDecline={() => {
             setOverlay(null);
             void say([CHALLENGE_NOT_NOW]);

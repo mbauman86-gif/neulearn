@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, Check, Volume2, X } from "lucide-react";
 import { optionAnswerMatches, questionOptions } from "@shared/answerMatch";
 import { CHEERS, type CheerId, type SiblingKind } from "@shared/sibling";
+import type { Countables } from "@shared/countables";
 import type { NewTreasure } from "@shared/treasures";
 import { apiRequest } from "@/lib/queryClient";
 import { useNarration } from "@/lib/useNarration";
@@ -16,9 +17,11 @@ import { CHALLENGE_NEXT, CHALLENGE_STAR, treasureLine } from "@/lib/childCopy";
 import { AnswerTiles } from "../primitives/AnswerTiles";
 import { AriCub } from "../primitives/AriCub";
 import { CelebrationShow } from "../primitives/Celebration";
+import { CountingObjects } from "../primitives/CountingObjects";
 import { KidButton } from "../primitives/KidButton";
 import { StarRow } from "../primitives/StarRow";
 import { TreasureArt } from "../art/TreasureArt";
+import { answerPictureMode } from "../art/Pictures";
 import { KP } from "@/lib/kpColors";
 import { CheerArt, RaceArt, SiblingArt, TeamArt } from "../art/SiblingArt";
 import { KidPanel } from "./KidPanel";
@@ -39,7 +42,10 @@ export interface SiblingHome {
 
 interface Round {
   id: string;
-  questions: Array<{ questionId: string; prompt: string; type: string; options: string[]; correctAnswer: string | number }>;
+  questions: Array<{
+    questionId: string; prompt: string; type: string; options: string[]; correctAnswer: string | number;
+    countables?: Countables;
+  }>;
   best: number;
   total: number;
   finished: boolean;
@@ -65,6 +71,8 @@ type Screen = "loading" | "menu" | "round" | "result" | "failed";
 export interface SiblingChallengeProps {
   readonly childId: string;
   readonly home: SiblingHome;
+  /** Round 8: the viewing child's own reading stage. Picture-first answers for a pre-reader. */
+  readonly preReader?: boolean;
   readonly onClose: () => void;
 }
 
@@ -96,7 +104,7 @@ export function siblingInviteLine(home: SiblingHome): string {
   return `Want to play with ${name}? Tap the check to play.`;
 }
 
-export function SiblingChallenge({ childId, home, onClose }: SiblingChallengeProps) {
+export function SiblingChallenge({ childId, home, preReader = false, onClose }: SiblingChallengeProps) {
   const { speak, speakSequence, stop, isTalking } = useNarration();
   const [screen, setScreen] = useState<Screen>("loading");
   const [challenge, setChallenge] = useState<{ id: string; kind: SiblingKind } | null>(null);
@@ -332,6 +340,7 @@ export function SiblingChallenge({ childId, home, onClose }: SiblingChallengePro
                 </KidButton>
                 <p className="font-kp-learn font-bold text-[26px] sm:text-[36px] leading-tight text-kp-ink">{question.prompt}</p>
               </div>
+              {preReader && question.countables && <CountingObjects countables={question.countables} />}
               <AnswerTiles
                 key={question.questionId}
                 options={questionOptions(question)}
@@ -339,7 +348,7 @@ export function SiblingChallenge({ childId, home, onClose }: SiblingChallengePro
                 right={picked ? (picked.right ? picked.answer : questionOptions(question).find((o) => optionAnswerMatches(o, question.correctAnswer, questionOptions(question))) ?? null) : null}
                 together={null}
                 reading={null}
-                pictureMode={false}
+                pictureMode={answerPictureMode(questionOptions(question), preReader)}
                 bigTargets={false}
                 disabled={picked !== null}
                 onPick={pick}

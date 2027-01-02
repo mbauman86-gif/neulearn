@@ -3,6 +3,7 @@ import { DailyQueueItem, Child, ChildSkillProgress, Skill } from "@shared/schema
 import { adaptiveEngine } from "./adaptiveEngine";
 import { shareInFlight } from "./core/inFlight";
 import { publicDomainStoredScripture } from "./devotionalService";
+import { skillGradeIndex } from "@shared/grade";
 
 const DAYS_UNTIL_REVIEW = 7; // Days since last practice before skill needs spiral review
 
@@ -187,15 +188,14 @@ async function selectCoreSkills(
   const progress = await storage.getChildSkillProgress(childId);
   const progressMap = new Map(progress.map(p => [p.skillId, p]));
 
-  const gradeOrder = ["K", "1", "2", "3", "4", "5"];
-  const childGradeIndex = gradeOrder.indexOf(grade);
+  const childGradeIndex = skillGradeIndex(grade);
 
   const readySkills: SkillWithProgress[] = [];
 
   // First priority: Continue any in-progress (DEVELOPING) skills from any grade
   for (const skill of allSkills) {
     if (!subjects.includes(skill.subject)) continue;
-    
+
     const skillProgress = progressMap.get(skill.id);
     if (skillProgress?.masteryLevel === "DEVELOPING") {
       readySkills.push({ ...skill, progress: skillProgress });
@@ -205,10 +205,10 @@ async function selectCoreSkills(
   // Second priority: Find new skills that are ready to learn (prerequisites met, not yet started)
   for (const skill of allSkills) {
     if (!subjects.includes(skill.subject)) continue;
-    
-    // Allow skills from current grade or earlier (for prerequisite chains)
-    const skillGradeIndex = gradeOrder.indexOf(skill.gradeLevel);
-    if (skillGradeIndex > childGradeIndex) continue;
+
+    // Allow skills from current grade or earlier (for prerequisite chains). Grades
+    // above 5 (no curriculum that high) are clamped to 5 by skillGradeIndex.
+    if (skillGradeIndex(skill.gradeLevel) > childGradeIndex) continue;
 
     const skillProgress = progressMap.get(skill.id);
     const masteryLevel = skillProgress?.masteryLevel || "NOT_STARTED";
@@ -355,9 +355,8 @@ async function selectStretchSkill(
 ): Promise<Skill | undefined> {
   const allSkills = await storage.getAllSkills();
   const progress = await storage.getChildSkillProgress(childId);
-  const gradeOrder = ["K", "1", "2", "3", "4", "5"];
-  const childGradeIndex = gradeOrder.indexOf(grade);
-  const atOrBelowGrade = (s: Skill) => gradeOrder.indexOf(s.gradeLevel) <= childGradeIndex;
+  const childGradeIndex = skillGradeIndex(grade);
+  const atOrBelowGrade = (s: Skill) => skillGradeIndex(s.gradeLevel) <= childGradeIndex;
   const inSubject = (s: Skill) => subjects.includes(s.subject);
 
   // 1. A skill the child has already practiced, not already on today's queue.

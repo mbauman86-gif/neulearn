@@ -13,6 +13,7 @@ import { FaithLensButton, type FaithLensContent } from "../primitives/FaithLensB
 import { KidButton } from "../primitives/KidButton";
 import { ChestArt, FlagArt, TreasureArt } from "../art/TreasureArt";
 import { SiblingArt } from "../art/SiblingArt";
+import { KP } from "@/lib/kpColors";
 import { IslandScene, type IslandSceneProps } from "./IslandScene";
 
 /** What Help is pointing at while Ari explains it. */
@@ -40,6 +41,8 @@ export interface IslandHomeProps {
   readonly siblingLook?: PlayEffects["flag"];
   readonly siblingBadge?: boolean;
   readonly onSibling?: () => void;
+  /** Round 8: grade 5 and up get a small explorer detail near the top. Same island. */
+  readonly olderKid?: boolean;
   readonly children?: ReactNode;
 }
 
@@ -53,6 +56,24 @@ const FLAG_SIZE: Record<PlayEffects["flag"], string> = {
 
 const Glow = ({ show }: { show: boolean }) =>
   show ? <span className="absolute -inset-2 rounded-full bg-kp-sun-light animate-kp-glow" aria-hidden /> : null;
+
+/** Round 8: a small explorer detail (a compass) for the light grown-up touch. Decorative. */
+function CompassBadge() {
+  return (
+    <span
+      className="shrink-0 w-11 h-11 sm:w-12 sm:h-12 rounded-full bg-kp-sand border-b-4 border-kp-sand-deep shadow-md flex items-center justify-center"
+      aria-hidden
+      data-testid="v2-explorer-detail"
+    >
+      <svg viewBox="0 0 100 100" className="w-8 h-8 sm:w-9 sm:h-9">
+        <circle cx="50" cy="50" r="44" fill={KP.cream} stroke={KP.ink} strokeWidth="6" />
+        <path d="M50 20 L60 50 L50 80 L40 50Z" fill={KP.coral} />
+        <path d="M20 50 L50 42 L80 50 L50 58Z" fill={KP.ocean} />
+        <circle cx="50" cy="50" r="6" fill={KP.ink} />
+      </svg>
+    </span>
+  );
+}
 
 export function IslandHome(props: IslandHomeProps) {
   const { scene, line, isTalking, effectsMuted, flag, peek, helpTarget, faithLens } = props;
@@ -81,6 +102,7 @@ export function IslandHome(props: IslandHomeProps) {
           </p>
         </div>
         <div className="flex items-center gap-3 pointer-events-auto">
+          {props.olderKid && <CompassBadge />}
           {faithLens && <FaithLensButton content={faithLens} mode="subtle" size="kid" onOpen={props.onOpenLens} />}
           <KidButton
             label={effectsMuted ? "Turn sounds on" : "Make sounds quiet"}
@@ -95,6 +117,25 @@ export function IslandHome(props: IslandHomeProps) {
           </KidButton>
         </div>
       </header>
+
+      {/* Round 8: its own spot, left side above Help, so it never crowds the chest,
+          the challenge flag, Help or Rest (it used to sit right next to the flag). */}
+      {props.siblingLook && props.siblingLook !== "hidden" && props.onSibling && (
+        <button
+          type="button"
+          onClick={props.onSibling}
+          aria-label="Play with your brother or sister"
+          className={`absolute left-3 sm:left-4 bottom-32 z-20 transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
+          data-testid="v2-sibling-button"
+          data-look={props.siblingLook}
+        >
+          <Glow show={props.siblingLook === "glowing" || props.siblingLook === "big-glowing"} />
+          <SiblingArt className="relative w-full h-full" />
+          {props.siblingBadge && (
+            <span className="absolute -right-1 -top-1 h-6 w-6 rounded-full bg-kp-coral border-[3px] border-white animate-kp-bounce" aria-hidden data-testid="v2-sibling-badge" />
+          )}
+        </button>
+      )}
 
       <footer className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between p-3 sm:px-4 max-sm:bg-kp-sand max-sm:rounded-t-[28px] max-sm:shadow-[0_-4px_12px_rgba(43,33,64,0.18)] pointer-events-none">
         <KidButton label="Help" tone="sun" size="large" onClick={props.onHelp} className="pointer-events-auto" data-testid="v2-stuck-button">
@@ -120,22 +161,6 @@ export function IslandHome(props: IslandHomeProps) {
               </span>
             )}
           </button>
-          {props.siblingLook && props.siblingLook !== "hidden" && props.onSibling && (
-            <button
-              type="button"
-              onClick={props.onSibling}
-              aria-label="Play with your brother or sister"
-              className={`relative transition-transform active:translate-y-1 ${FLAG_SIZE[props.siblingLook]}`}
-              data-testid="v2-sibling-button"
-              data-look={props.siblingLook}
-            >
-              <Glow show={props.siblingLook === "glowing" || props.siblingLook === "big-glowing"} />
-              <SiblingArt className="relative w-full h-full" />
-              {props.siblingBadge && (
-                <span className="absolute -right-1 -top-1 h-6 w-6 rounded-full bg-kp-coral border-[3px] border-white animate-kp-bounce" aria-hidden data-testid="v2-sibling-badge" />
-              )}
-            </button>
-          )}
           {flag !== "hidden" && (
             <button
               type="button"

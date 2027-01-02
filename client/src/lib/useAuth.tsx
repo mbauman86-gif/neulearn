@@ -11,6 +11,8 @@ interface Child {
   id: string;
   name: string;
   grade: string;
+  /** "pre_reader" | "early_reader" | "fluent_for_grade". Defaults to "pre_reader" server side. */
+  readingStage: string;
   parentId: string;
 }
 
