@@ -204,6 +204,58 @@ const READING_SETS: QuestionSets = {
   ],
 };
 
+// Grade 5 and up (Round 8, review 2 B): harder built-in questions, so an older child
+// whose settings are still at the defaults never gets "What is 2 + 2?" or letter sounds.
+// Math goes past 20 (two-digit sums and differences, multiplication, division).
+// Reading uses grade 4 and 5 vocabulary, roots and figurative language.
+function plain(
+  questionId: string,
+  prompt: string,
+  options: string[],
+  correctAnswer: string,
+  hint: string,
+): DifficultyCheckQuestion {
+  return choice(questionId, prompt, options, correctAnswer, hint);
+}
+
+const OLDER_MATH_SETS: DifficultyCheckQuestion[][] = [
+  [
+    plain("m-older-1", "What is 46 + 37?", ["83", "73", "84"], "83", "Add the tens: 40 and 30 is 70. Add the ones: 6 and 7 is 13. 70 and 13 is 83."),
+    plain("m-older-2", "What is 7 x 8?", ["54", "56", "48"], "56", "7 groups of 8. 5 groups of 8 is 40, and 2 more groups of 8 is 16. 40 and 16 is 56."),
+  ],
+  [
+    plain("m-older-3", "What is 92 - 45?", ["57", "47", "53"], "47", "92 minus 40 is 52, and 52 minus 5 is 47."),
+    plain("m-older-4", "What is 63 / 9?", ["6", "8", "7"], "7", "How many 9s fit in 63? 9, 18, 27, 36, 45, 54, 63. That is 7."),
+  ],
+  [
+    plain("m-older-5", "What is 128 + 256?", ["374", "384", "484"], "384", "100 and 200 is 300. 28 and 56 is 84. 300 and 84 is 384."),
+    plain("m-older-6", "What is 12 x 6?", ["66", "72", "78"], "72", "10 groups of 6 is 60, and 2 more groups of 6 is 12. 60 and 12 is 72."),
+  ],
+  [
+    plain("m-older-7", "What is 305 - 178?", ["137", "127", "133"], "127", "305 minus 180 is 125, and you took away 2 too many, so add 2 back: 127."),
+    plain("m-older-8", "What is 3/4 of 24?", ["16", "18", "12"], "18", "One fourth of 24 is 6, so three fourths is 3 groups of 6: 18."),
+  ],
+];
+
+const OLDER_READING_SETS: DifficultyCheckQuestion[][] = [
+  [
+    choice("r-older-1", "Which word means almost the same as 'ancient'?", ["modern", "very old", "broken"], "very old", "Ancient ruins have stood for thousands of years."),
+    choice("r-older-2", "The prefix 'mis-' in 'misunderstand' means...", ["again", "wrongly", "before"], "wrongly", "To misunderstand is to understand wrongly."),
+  ],
+  [
+    choice("r-older-3", "In 'The wind whispered through the trees,' the wind is described as if it...", ["could talk", "was cold", "stopped"], "could talk", "Whispering is something people do, so this gives the wind a human action."),
+    choice("r-older-4", "Which word means the opposite of 'generous'?", ["selfish", "kind", "cheerful"], "selfish", "A generous person shares. The opposite keeps everything for themselves."),
+  ],
+  [
+    choice("r-older-5", "The Greek root 'graph' in 'autograph' and 'telegraph' means...", ["sound", "write", "far"], "write", "An autograph is a name someone writes."),
+    choice("r-older-6", "Which word is a synonym for 'enormous'?", ["tiny", "huge", "narrow"], "huge", "An enormous elephant is very, very big."),
+  ],
+  [
+    choice("r-older-7", "'She was so hungry she could eat a horse' is an example of...", ["a fact", "an exaggeration", "a question"], "an exaggeration", "Nobody can really eat a horse. It stretches the truth to make a point."),
+    choice("r-older-8", "Which word means 'to look at something carefully'?", ["glance", "examine", "ignore"], "examine", "A scientist examines each detail closely."),
+  ],
+];
+
 // A kind choice with its other choices from gentle to silly. Difficulty varies the number
 // of options (2, 3, 4): a bigger field is a bigger choice to reason through.
 type Scenario = {
@@ -390,8 +442,12 @@ export function fallbackCheckForDifficulty(
   _skillName: string,
   difficulty: DifficultyLevel,
   setIndex = 0,
+  olderKid = false,
 ): DifficultyCheck {
   const set = ((Math.trunc(setIndex) % FALLBACK_SETS) + FALLBACK_SETS) % FALLBACK_SETS;
+  // Older kids at hard get the harder built-in sets (grade 5 and up).
+  if (olderKid && difficulty === "hard" && subject === "MATH") return { questions: OLDER_MATH_SETS[set] };
+  if (olderKid && difficulty === "hard" && subject === "READING") return { questions: OLDER_READING_SETS[set] };
   if (subject === "MATH") return { questions: MATH_SETS[difficulty][set] };
   if (subject === "READING") return { questions: READING_SETS[difficulty][set] };
   if (subject === "SCIENCE") return { questions: SCIENCE_SETS[difficulty][set] };

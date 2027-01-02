@@ -1,3 +1,4 @@
+import { isOlderKidGrade } from "@shared/grade";
 import OpenAI from "openai";
 import { storage } from "./storage";
 import { progressionEngine } from "./progressionEngine";
@@ -103,7 +104,7 @@ type AILessonResponse = z.infer<typeof AILessonResponseSchema>;
 
 export class AdaptiveEngine {
   
-  private determineDifficulty(settings: ChildSettings, subject: string): DifficultyLevel {
+  private determineDifficulty(settings: ChildSettings, subject: string, grade?: string | null): DifficultyLevel {
     const lastOutcome = settings.lastDifficultyOutcome;
     const confidence = settings.confidence || 50;
     
@@ -114,18 +115,27 @@ export class AdaptiveEngine {
       return "hard";
     }
     
+    // Grade 5 and up whose parent never changed the starting stages begin at hard,
+    // so an older child does not get kindergarten questions (Round 8, review 2 B).
+    const older = !!grade && isOlderKidGrade(grade);
+
     if (subject === "MATH") {
       const stage = settings.mathStage || "within_5";
+      if (older && stage === "within_5") return "hard";
       if (stage === "within_5") return "easy";
       if (stage === "within_20") return "hard";
     }
     
     if (subject === "READING") {
       const stage = settings.readingStage || "pre_reader";
+      if (older && stage === "pre_reader") return "hard";
       if (stage === "pre_reader") return "easy";
       if (stage === "fluent_for_grade") return "hard";
     }
     
+    if (older && (settings.mathStage || "within_5") === "within_5" && (settings.readingStage || "pre_reader") === "pre_reader") {
+      return "hard";
+    }
     return "medium";
   }
   
@@ -155,7 +165,7 @@ export class AdaptiveEngine {
   ): Promise<{ base: DifficultyLevel; nudged: DifficultyLevel }> {
     const child = await storage.getChildById(childId);
     const settings = child?.settings;
-    const base = settings ? this.determineDifficulty(settings, subject) : "medium";
+    const base = settings ? this.determineDifficulty(settings, subject, child?.grade) : "medium";
     const adapt = await storage.getChildAdaptationState(childId);
     const nudged = applyDifficultyNudge(base, adapt?.difficultyNudge ?? 0);
     return { base, nudged };
@@ -235,7 +245,7 @@ export class AdaptiveEngine {
     // parent mode choice always wins over the modality lean.
     const adapt = await storage.getChildAdaptationState(childId);
     const difficulty = this.applyDifficultyNudge(
-      this.determineDifficulty(settings, subject),
+      this.determineDifficulty(settings, subject, child.grade),
       adapt?.difficultyNudge ?? 0,
     );
     const mode = (parentConfig.preferredMode as LearningMode)
@@ -278,8 +288,18 @@ export class AdaptiveEngine {
       duration: step.duration,
     }));
 
+    const olderHardParent =
+      isOlderKidGrade(child.grade) && difficulty === "hard" && (subject === "MATH" || subject === "READING");
     const assessment = {
-      questions: lessonContent.check.questions,
+      questions: olderHardParent
+        ? fallbackCheckForDifficulty(
+            subject,
+            targetSkillName,
+            difficulty,
+            await storage.countFinishedLessons(childId, subject),
+            true,
+          ).questions
+        : lessonContent.check.questions,
     };
     
     const instance = await storage.createLessonInstance({
@@ -322,7 +342,7 @@ export class AdaptiveEngine {
     // best modality, and (below) add warm-up support. Absent state == defaults.
     const adapt = await storage.getChildAdaptationState(childId);
     const difficulty = this.applyDifficultyNudge(
-      this.determineDifficulty(settings, chosenSubject),
+      this.determineDifficulty(settings, chosenSubject, child.grade),
       adapt?.difficultyNudge ?? 0,
     );
     const mode = this.applyModalityToMode(this.determineMode(settings), adapt?.preferredModality);
@@ -419,10 +439,21 @@ export class AdaptiveEngine {
     // checkpoint/challenge) rather than always using formative, so difficultyUsed
     // actually changes the questions when a bank exists. No bank -> AI questions
     // (which already receive the difficulty context in the prompt).
-    const bankTier = pickBankTierForDifficulty(template?.assessmentBank, difficulty);
+    // Grade 5 and up at hard: the harder built-in math and reading questions, so a
+    // K-2 template bank or an easy AI question never reaches an older child.
+    const olderHard =
+      isOlderKidGrade(child.grade) && difficulty === "hard" && (chosenSubject === "MATH" || chosenSubject === "READING");
+    const bankTier = olderHard ? null : pickBankTierForDifficulty(template?.assessmentBank, difficulty);
     const assessment = {
-      questions:
-        bankTier && bankTier.length > 0
+      questions: olderHard
+        ? fallbackCheckForDifficulty(
+            chosenSubject,
+            targetSkillName,
+            difficulty,
+            await storage.countFinishedLessons(childId, chosenSubject),
+            true,
+          ).questions
+        : bankTier && bankTier.length > 0
           ? bankTier.map((q, i) => ({
               questionId: q.questionId ?? `bank-${i}`,
               prompt: q.prompt,
@@ -996,7 +1027,11 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
     // tier that matches difficulty (formative/checkpoint/challenge); otherwise fall
     // back to the built-in deterministic check, which ALSO varies by difficulty.
     // Keeps the fallback lesson free of typing for K-2.
-    const bankTier = pickBankTierForDifficulty(template?.assessmentBank, params.difficulty);
+    const olderHard =
+      isOlderKidGrade(params.grade) &&
+      params.difficulty === "hard" &&
+      (params.subject === "MATH" || params.subject === "READING");
+    const bankTier = olderHard ? null : pickBankTierForDifficulty(template?.assessmentBank, params.difficulty);
     const fallbackCheck: AILessonResponse["check"] =
       bankTier && bankTier.length > 0
         ? {
@@ -1009,7 +1044,13 @@ ${insights.map(i => `- ${i}`).join("\n")}`;
               hint: q.hint,
             })),
           }
-        : fallbackCheckForDifficulty(params.subject, params.targetSkillName, params.difficulty, params.questionSet);
+        : fallbackCheckForDifficulty(
+            params.subject,
+            params.targetSkillName,
+            params.difficulty,
+            params.questionSet,
+            isOlderKidGrade(params.grade),
+          );
 
     // Faith body policy by mode:
     // - VALUES_ONLY: lesson body stays free of explicit scripture/prayer (handled in

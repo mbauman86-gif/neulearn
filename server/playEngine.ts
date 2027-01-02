@@ -1,3 +1,4 @@
+import { isOlderKidGrade } from "@shared/grade";
 import { storage } from "./storage";
 import { adaptiveEngine } from "./adaptiveEngine";
 import { fallbackCheckForDifficulty, FALLBACK_SETS } from "./difficultyQuestions";
@@ -282,8 +283,10 @@ export class PlayEngine {
 
     const practiced = lessons.flatMap((l) => l.assessment?.questions ?? []);
     const levels = await Promise.all(subjects.map((s) => adaptiveEngine.previewDifficulty(childId, s)));
+    const child = await storage.getChildById(childId);
+    const older = !!child && isOlderKidGrade(child.grade);
     const builtIn = Array.from({ length: FALLBACK_SETS }).flatMap((_, set) =>
-      subjects.flatMap((s, i) => fallbackCheckForDifficulty(s, "", levels[i].nudged, set).questions),
+      subjects.flatMap((s, i) => fallbackCheckForDifficulty(s, "", levels[i].nudged, set, older).questions),
     );
 
     const seen = new Set<string>();
@@ -295,7 +298,8 @@ export class PlayEngine {
         seen.add(q.prompt);
         return true;
       });
-    const pool = [...usable(practiced), ...usable(builtIn)];
+    const olderHard = older && levels.every((l) => l.nudged === "hard");
+    const pool = olderHard ? usable(builtIn) : [...usable(practiced), ...usable(builtIn)];
 
     // Walk through the pool a round at a time, so rounds in a row ask different things.
     const start = (roundNumber * CHALLENGE_LENGTH) % pool.length;
