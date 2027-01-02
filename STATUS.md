@@ -178,3 +178,12 @@ Commits: 5887a39 (A), 849b8c4 (B), 365b214 (C to H). Preview deployed: preview-g
 Undo: move preview-gate back to 9433bd3 and redeploy.
 
 Open gaps: curriculum skills go up to grade 5 only, so grades 6 to 8 get grade 5 level work. Year-end goals exist only for K to 3, so the goals card is hidden for grades 4 to 8. For older kids at hard, math and reading lesson questions are replaced with the older built-in sets whether the lesson came from AI, a template bank or the fallback.
+
+## NL-11 step 1: grades 6 to 8 content (Jan 1, 2027, about 10:55 PM ET)
+
+- Added 48 skills for grades 6, 7 and 8 in shared/middleSchoolCurriculum.ts: per grade, 5 math (ratios and rates, integers, expressions and equations, geometry, statistics), 5 reading (comprehension, vocabulary and roots, figurative language, argument and evidence, writing), 3 science (life, earth, physical), 2 character values and 1 faith skill. 288 built-in questions (2 each at easy, medium and hard). Math answers are built from check formulas and recomputed in tests. Faith skills use KJV wording and are hidden for VALUES_ONLY children.
+- server/seedMiddleSchool.ts adds only missing strands, skills, prerequisite links and goals, and runs on startup after the older seeds. Grades 6, 7 and 8 now use their own skills; above 8 counts as 8. Grades 6 to 8 own-grade skills are not held back by unrecorded earlier prerequisites. Year-end goals added for grades 4 to 8 with required skills, so progress counts FLUENT and TRANSFER.
+- Grades 6 to 8 lessons use their skill's teach text and questions, and skip the early-learner hands-on add-ons.
+- Checks: tsc clean, 231 unit tests in 22 files pass (13 new), 55 e2e pass, build ok. Round 8 tests that expected the grade 5 clamp were updated to the new grade 6 to 8 behavior.
+- Commit b690949 on kid-play, pushed. Not deployed. Preview database not seeded yet; the startup seed will add the rows on the next preview deploy.
+- Open: sibling races still use the generic older built-in sets; K to 3 goals still have empty required skills so they read 0%; no grades 3 to 5 science or character skills; fallback practice steps are still generic. Step 2 (sessions) not started.
