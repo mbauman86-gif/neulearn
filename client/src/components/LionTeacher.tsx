@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { LionCharacter, LionGrowthStage, LionExpression } from "./LionCharacter";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { isBrowserFallbackResponse, useLegacyBrowserVoice } from "@/hooks/useLegacyBrowserVoice";
 import HighlightedText from "./HighlightedText";
 
 interface LionTeacherProps {
@@ -209,7 +210,20 @@ export function LionTeacher({
   });
 
   
+  const browserVoice = useLegacyBrowserVoice(lessonInstanceId);
+
+  useEffect(() => {
+    if (!audioEnabled) {
+      browserVoice.cancel();
+      setIsSpeaking(false);
+      setExpression("happy");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioEnabled]);
+
   const speakText = async (text: string) => {
+    browserVoice.cancel();
+    const token = browserVoice.token();
     setIsSpeaking(true);
     setExpression("speaking");
     setCurrentWordIndex(-1);
@@ -217,27 +231,39 @@ export function LionTeacher({
     
     // Use new endpoint with word timestamps
     try {
-      const res = await fetch(`/api/adaptive/lessons/${lessonInstanceId}/audio-with-timestamps`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
+      let data: any = null;
+      try {
+        const res = await fetch("/api/adaptive/lessons/" + lessonInstanceId + "/audio-with-timestamps", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+
+        if (!(await isBrowserFallbackResponse(res))) data = await res.json();
+      } catch (e) {
+        if (!(e instanceof TypeError)) throw e;
+      }
+      if (!browserVoice.isCurrent(token)) return;
       
-      if (!res.ok) throw new Error("Failed to generate audio");
-      
-      const data = await res.json();
-      
-      if (data.wordTimestamps) {
+      if (data?.wordTimestamps) {
         setWordTimestamps(data.wordTimestamps);
       }
       
-      if (data.audio) {
+      if (data?.audio) {
         playAudioWithTracking(data.audio);
+      } else {
+        await browserVoice.speak(data?.text || text);
+        if (browserVoice.isCurrent(token)) {
+          setIsSpeaking(false);
+          setExpression("happy");
+        }
       }
     } catch (e) {
       console.error("Failed to speak:", e);
-      setIsSpeaking(false);
-      setExpression("happy");
+      if (browserVoice.isCurrent(token)) {
+        setIsSpeaking(false);
+        setExpression("happy");
+      }
     }
   };
 

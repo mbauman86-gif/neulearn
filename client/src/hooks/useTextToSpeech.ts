@@ -15,6 +15,7 @@ import { removeFaithSentences } from "@shared/faithFilter";
  * option before choosing.
  */
 import { useCallback, useRef } from "react";
+import { startBrowserVoice } from "./useLegacyBrowserVoice";
 
 interface AudioCachePayload {
   id: string;
@@ -32,12 +33,6 @@ export interface UseTextToSpeechOptions {
 /** ended: the line is over. stopped: something newer took over. blocked: the browser
  * wants a tap before it allows sound. */
 export type SpeechResult = "ended" | "stopped" | "blocked";
-
-/** Roughly how long a line takes to say. Used when a voice never reports its end. */
-function estimateMs(text: string, speed: number): number {
-  const words = text.split(/\s+/).length;
-  return Math.max(900, 400 + (words * 340) / speed);
-}
 
 export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
   const visibility = useFaithVisibility();
@@ -84,31 +79,7 @@ export function useTextToSpeech(options: UseTextToSpeechOptions = {}) {
         // offline, or a 500). Browser TTS isn't as warm as the real voice, but a pre-reader
         // hearing something beats hearing nothing. Best-effort, never throws.
         const speakWithBrowser = () => {
-          if (done) return;
-          const estimate = estimateMs(trimmed, speed);
-          const deadline = Date.now() + estimate * 3;
-          // Some devices have no voice and never report an end, so time it instead.
-          const checkOver = () => {
-            if (window.speechSynthesis?.speaking && Date.now() < deadline) {
-              timer = window.setTimeout(checkOver, 250);
-            } else {
-              settle("ended");
-            }
-          };
-          timer = window.setTimeout(checkOver, estimate);
-          try {
-            if (!window.speechSynthesis) return;
-            window.speechSynthesis.cancel();
-            const utterance = new SpeechSynthesisUtterance(trimmed);
-            utterance.rate = speed;
-            utterance.onend = () => settle("ended");
-            utterance.onerror = (e) => {
-              if (e.error === "not-allowed") settle("blocked");
-            };
-            window.speechSynthesis.speak(utterance);
-          } catch {
-            // Best-effort fallback; a throw here must never block the child's UI.
-          }
+          startBrowserVoice(trimmed, speed, settle, (t) => { timer = t; }, () => done);
         };
 
         const playUrl = (url: string) => {

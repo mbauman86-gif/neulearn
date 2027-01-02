@@ -8,6 +8,7 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import HighlightedText from "./HighlightedText";
+import { isBrowserFallbackResponse, useLegacyBrowserVoice } from "@/hooks/useLegacyBrowserVoice";
 
 interface Message {
   id: string;
@@ -159,9 +160,14 @@ export default function AITeacherChat({
     }
   }, [updateWordFromTimestamp]);
 
+  const browserVoice = useLegacyBrowserVoice("ai-teacher");
+  const cancelBrowserVoice = browserVoice.cancel;
+
   // Play a specific message with word highlighting
   const playMessageWithHighlight = useCallback(async (messageId: string, text: string) => {
     // Stop any current playback
+    browserVoice.cancel();
+    const token = browserVoice.token();
     if (audioRef.current) {
       audioRef.current.pause();
     }
@@ -175,16 +181,31 @@ export default function AITeacherChat({
     setIsPlayingAudio(true);
     
     try {
-      const res = await fetch("/api/adaptive/lessons/audio-with-timestamps", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
-      });
-      
-      if (!res.ok) throw new Error("Failed to generate audio");
-      
-      const data = await res.json();
-      
+      let data: any;
+      try {
+        const res = await fetch("/api/adaptive/lessons/" + lessonInstanceId + "/audio-with-timestamps", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text }),
+        });
+        data = (await isBrowserFallbackResponse(res)) ? { fallback: "browser" } : await res.json();
+      } catch (e) {
+        if (!(e instanceof TypeError)) throw e;
+        data = { fallback: "browser" };
+      }
+      if (!browserVoice.isCurrent(token)) return;
+
+      if (!data.audio) {
+        await browserVoice.speak(data.text || text);
+        if (browserVoice.isCurrent(token)) {
+          setIsPlayingAudio(false);
+          setPlayingMessageId(null);
+          setCurrentWordIndex(-1);
+          setWordTimestamps([]);
+        }
+        return;
+      }
+
       if (data.wordTimestamps) {
         setWordTimestamps(data.wordTimestamps);
       }
@@ -220,9 +241,10 @@ export default function AITeacherChat({
       setIsPlayingAudio(false);
       setPlayingMessageId(null);
     }
-  }, [updateTimeLoop]);
+  }, [updateTimeLoop, browserVoice, lessonInstanceId]);
 
   const stopPlayback = useCallback(() => {
+    cancelBrowserVoice();
     if (audioRef.current) {
       audioRef.current.pause();
     }

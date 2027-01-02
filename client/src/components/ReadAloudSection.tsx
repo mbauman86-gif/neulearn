@@ -4,6 +4,7 @@ import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
 import { Volume2, Loader2, Square, RotateCcw, Highlighter } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
+import { AudioDeniedError, isBrowserFallbackResponse, useLegacyBrowserVoice } from "@/hooks/useLegacyBrowserVoice";
 import HighlightedText from "./HighlightedText";
 
 interface WordTimestamp {
@@ -146,27 +147,44 @@ export default function ReadAloudSection({
     }
   }, [updateWordFromTimestamp]);
 
+  const browserVoice = useLegacyBrowserVoice(requestKey + "|" + text);
+  const fallbackRef = useRef<string | null>(null);
+  const latestRef = useRef({ text, lessonId });
+  latestRef.current = { text, lessonId };
+
   // Load audio with word timestamps from Whisper
-  const loadAudioWithTimestamps = async () => {
+  const loadAudioWithTimestamps = async (): Promise<string> => {
     if (audioUrlRef.current && wordTimestampsRef.current.length > 0) {
       return audioUrlRef.current;
     }
+    const request = latestRef.current;
+    const token = browserVoice.token();
 
-    const response = await fetch(`/api/adaptive/lessons/${lessonId}/audio-with-timestamps`, {
-      method: "POST",
-      credentials: "include",
-      headers: {
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ text }),
-    });
+    let data: any = null;
+    try {
+      const response = await fetch("/api/adaptive/lessons/" + request.lessonId + "/audio-with-timestamps", {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ text: request.text }),
+      });
 
-    if (!response.ok) {
-      throw new Error("Failed to generate audio");
+      if (!(await isBrowserFallbackResponse(response))) {
+        data = await response.json();
+      }
+    } catch (error) {
+      if (!(error instanceof TypeError)) throw error;
+    }
+    if (!browserVoice.isCurrent(token)) throw new AudioDeniedError("Stopped");
+
+    if (!data?.audio) {
+      fallbackRef.current = request.lessonId + "|" + request.text;
+      return "";
     }
 
-    const data = await response.json();
-    
+    fallbackRef.current = null;
     // Store word timestamps from Whisper
     wordTimestampsRef.current = data.wordTimestamps || [];
     
@@ -181,10 +199,37 @@ export default function ReadAloudSection({
     return url;
   };
 
+  const playAudioRef = useRef<() => Promise<void>>(async () => {});
+
   // Play audio with synchronized highlighting
   const playAudio = async () => {
     try {
       const url = await loadAudioWithTimestamps();
+
+      if (!url) {
+        const request = latestRef.current;
+        const token = browserVoice.token();
+        const positions = Array.from(request.text.matchAll(/\S+/g)).map((m) => m.index ?? 0);
+        setIsLoading(false);
+        void browserVoice.speak(
+          request.text,
+          () => {
+            setIsPlaying(true);
+            setCurrentWordIndex(0);
+          },
+          (charIndex) => {
+            let index = 0;
+            while (index + 1 < positions.length && positions[index + 1] <= charIndex) index++;
+            setCurrentWordIndex(index);
+          },
+        ).then(() => {
+          if (!browserVoice.isCurrent(token)) return;
+          setIsPlaying(false);
+          setCurrentWordIndex(-1);
+          setHasPlayed(true);
+        });
+        return;
+      }
 
       if (!audioRef.current) {
         audioRef.current = new Audio(url);
@@ -217,20 +262,23 @@ export default function ReadAloudSection({
       setCurrentWordIndex(0);
       animationFrameRef.current = requestAnimationFrame(updateTimeLoop);
     } catch (error) {
-      toast({
-        title: "Oops!",
-        description: "Couldn't load the audio. Please try again!",
-        variant: "destructive",
-      });
+      if (!(error instanceof AudioDeniedError && error.message === "Stopped")) {
+        toast({
+          title: "Oops!",
+          description: "Couldn't load the audio. Please try again!",
+          variant: "destructive",
+        });
+      }
       throw error;
     }
   };
+  playAudioRef.current = playAudio;
 
   const handlePlay = useCallback(async () => {
     setIsLoading(true);
     
     try {
-      await playAudio();
+      await playAudioRef.current();
       setIsLoading(false);
     } catch (error) {
       setIsLoading(false);
@@ -238,7 +286,9 @@ export default function ReadAloudSection({
     }
   }, []);
 
+  const cancelBrowserVoice = browserVoice.cancel;
   const handleStop = useCallback(() => {
+    cancelBrowserVoice();
     // Stop audio
     if (audioRef.current) {
       audioRef.current.pause();
@@ -251,7 +301,7 @@ export default function ReadAloudSection({
     setIsPlaying(false);
     setCurrentWordIndex(-1);
     setHasPlayed(true);
-  }, []);
+  }, [cancelBrowserVoice]);
 
   const handleReplay = useCallback(() => {
     if (audioRef.current) {

@@ -1167,7 +1167,7 @@ CRITICAL REQUIREMENTS:
       const fullScript = scriptParts.join(' ');
       
       if (!aiVoiceEnabled()) {
-        return res.status(503).json({ error: "Audio is temporarily unavailable.", fallback: "browser" });
+        return res.status(503).json({ error: "Audio is temporarily unavailable.", fallback: "browser", text: fullScript });
       }
 
       // Generate TTS using OpenAI with a friendly voice
@@ -3019,7 +3019,7 @@ Does the child's answer meet the criteria?`
 
       // Paid AI voice off: do not call the provider. The client falls back to browser voice.
       if (!aiVoiceEnabled()) {
-        return res.json({ fallback: "browser" });
+        return res.json({ fallback: "browser", text: fullScript });
       }
 
       // Generate TTS using OpenAI with a friendly voice

@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Volume2, Loader2, Square, RotateCcw } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
+import { AudioDeniedError, isBrowserFallbackResponse, jsonOrNull, useLegacyBrowserVoice } from "@/hooks/useLegacyBrowserVoice";
 
 interface ReadAloudButtonProps {
   taskId: string;
@@ -16,19 +17,32 @@ export default function ReadAloudButton({ taskId }: ReadAloudButtonProps) {
   const audioUrlRef = useRef<string | null>(null);
   const { toast } = useToast();
 
+  const browserVoice = useLegacyBrowserVoice(taskId);
+  const fallbackRef = useRef<{ taskId: string; text: string } | null>(null);
+
   const loadAudio = async () => {
     if (audioUrlRef.current) {
       return audioUrlRef.current;
     }
+    if (fallbackRef.current?.taskId === taskId) return "";
 
     setIsLoading(true);
+    const token = browserVoice.token();
     try {
-      const response = await fetch(`/api/tasks/${taskId}/audio`, {
+      const response = await fetch("/api/tasks/" + taskId + "/audio", {
         method: "POST",
         credentials: "include",
       });
 
-      if (!response.ok) {
+      const failed = await isBrowserFallbackResponse(response);
+      if (!browserVoice.isCurrent(token)) throw new AudioDeniedError("Stopped");
+      if (failed || (response.headers.get("content-type") || "").includes("application/json")) {
+        const data = await jsonOrNull(response);
+        if (data?.fallback === "browser" && data.text) {
+          fallbackRef.current = { taskId, text: data.text };
+          setAudioReady(true);
+          return "";
+        }
         throw new Error("Failed to generate audio");
       }
 
@@ -38,11 +52,13 @@ export default function ReadAloudButton({ taskId }: ReadAloudButtonProps) {
       setAudioReady(true);
       return url;
     } catch (error: any) {
-      toast({
-        title: "Oops!",
-        description: "Couldn't load the audio. Please try again!",
-        variant: "destructive",
-      });
+      if (!(error instanceof AudioDeniedError && error.message === "Stopped")) {
+        toast({
+          title: "Oops!",
+          description: "Couldn't load the audio. Please try again!",
+          variant: "destructive",
+        });
+      }
       throw error;
     } finally {
       setIsLoading(false);
@@ -52,6 +68,17 @@ export default function ReadAloudButton({ taskId }: ReadAloudButtonProps) {
   const handlePlay = async () => {
     try {
       const url = await loadAudio();
+
+      if (!url) {
+        const fallback = fallbackRef.current;
+        if (fallback?.taskId === taskId) {
+          const token = browserVoice.token();
+          void browserVoice.speak(fallback.text, () => setIsPlaying(true)).then(() => {
+            if (browserVoice.isCurrent(token)) setIsPlaying(false);
+          });
+        }
+        return;
+      }
       
       if (!audioRef.current) {
         audioRef.current = new Audio(url);
@@ -76,11 +103,12 @@ export default function ReadAloudButton({ taskId }: ReadAloudButtonProps) {
   };
 
   const handleStop = () => {
+    browserVoice.cancel();
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current.currentTime = 0;
-      setIsPlaying(false);
     }
+    setIsPlaying(false);
   };
 
   const handleReplay = async () => {
