@@ -2,7 +2,7 @@ import os from "node:os";
 import path from "node:path";
 import fs from "node:fs/promises";
 import { randomUUID } from "node:crypto";
-import { expect, type Page } from "@playwright/test";
+import { expect, request, type APIRequestContext, type Page } from "@playwright/test";
 import bcrypt from "bcrypt";
 import pg from "pg";
 
@@ -141,4 +141,28 @@ export async function openIsland(page: Page, child: Child) {
 export async function loginParent(page: Page, parent: Parent) {
   const res = await page.request.post("/api/auth/login", { data: { email: parent.email, password: parent.password } });
   expect(res.status()).toBe(200);
+}
+
+/** A parent preview must leave the lesson unscored. The child then finishes it in a separate session. */
+export async function completeLessonAsChild(parentRequest: APIRequestContext, childId: string, lessonInstanceId: string) {
+  const preview = await parentRequest.post(`/api/adaptive/lessons/${lessonInstanceId}/complete`, { data: {} });
+  expect(preview.status()).toBe(200);
+  expect(await preview.json()).toMatchObject({ parentPreview: true });
+
+  const childrenRes = await parentRequest.get("/api/children");
+  expect(childrenRes.status()).toBe(200);
+  const child = (await childrenRes.json()).find((c: any) => c.id === childId);
+  expect(child).toBeTruthy();
+  const childRequest = await request.newContext({ baseURL: "http://localhost:5000" });
+  try {
+    const login = await childRequest.post("/api/auth/child/login", { data: { username: child.username, pin: PIN } });
+    expect(login.status()).toBe(200);
+    const queueRes = await childRequest.get(`/api/daily-queue/${childId}`);
+    expect(queueRes.status()).toBe(200);
+    const complete = await childRequest.post(`/api/adaptive/lessons/${lessonInstanceId}/complete`, { data: {} });
+    expect(complete.status()).toBe(200);
+    expect((await complete.json()).parentPreview).toBeFalsy();
+  } finally {
+    await childRequest.dispose();
+  }
 }

@@ -1,4 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
+import { completeLessonAsChild } from "./helpers";
 
 /**
  * The Ashlee parent check (Phase 0 acceptance: P0-5, P0-7, P0-9).
@@ -31,8 +32,7 @@ async function completeOneLessonAsParent(request: APIRequestContext, childId: st
   const { lessonInstanceId } = await startRes.json();
   expect(lessonInstanceId).toBeTruthy();
 
-  const completeRes = await request.post(`/api/adaptive/lessons/${lessonInstanceId}/complete`, { data: {} });
-  expect(completeRes.status()).toBe(200);
+  await completeLessonAsChild(request, childId, lessonInstanceId);
 }
 
 test("Ashlee parent path: signup, add child, clean dashboard, view-as-child, community off, real progress", async ({

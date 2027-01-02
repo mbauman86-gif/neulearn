@@ -1,6 +1,6 @@
 import path from "node:path";
 import { test, expect, type Page, type APIRequestContext } from "@playwright/test";
-import { openDb, seedFamily } from "./helpers";
+import { completeLessonAsChild, openDb, seedFamily } from "./helpers";
 
 /**
  * Phase 0 polish checks (see /workspace/neulearn/phase0-evidence/polish/polish-acceptance.md).
@@ -119,8 +119,7 @@ async function completeOneLessonAsParent(request: APIRequestContext, childId: st
   const { lessonInstanceId } = await startRes.json();
   expect(lessonInstanceId).toBeTruthy();
 
-  const completeRes = await request.post(`/api/adaptive/lessons/${lessonInstanceId}/complete`, { data: {} });
-  expect(completeRes.status()).toBe(200);
+  await completeLessonAsChild(request, childId, lessonInstanceId);
 }
 
 test("POL-b: parent journey panel reflects real progress, never 'begins their first lesson'", async ({ page }) => {
